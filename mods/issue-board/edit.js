@@ -5,7 +5,7 @@
 // `status.replies[id]`) and refreshes the board after a save. Descriptions are Markdown. A tracker with
 // settings ({ models, efforts }: Vikunja) adds Model and Effort rows: the task's model/ and effort/ labels,
 // which the board's Start hands to claude-new. On an error the dialog stays open with what was typed.
-// Enter in the title or Cmd+Enter saves, Esc cancels.
+// Enter saves (in the description it adds a line), Cmd+Enter saves from anywhere, Esc cancels.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { props, closeOverlay, theme, checking, shared } from "herdr";
@@ -41,8 +41,6 @@ export class EditDialog {
     this.title.on("change", changed);
     this.description.on("change", changed);
     this.title.on("submit", (_e, cx) => this.save(cx));
-    // The textarea's submit is Enter (a new line) or Cmd+Enter (secondary): only the latter saves.
-    this.description.on("submit", (e, cx) => { if (e.secondary) this.save(cx); });
     this.title.focus();
     cx.timer.after(600, () => { if (this.at === "title") this.title.focus(); });
     this.handle = cx.focus_handle();
@@ -52,6 +50,9 @@ export class EditDialog {
     cx.bind_keys([
       { keystroke: "tab", action: "issue_board_edit_next", context: "IssueBoardEdit" },
       { keystroke: "shift-tab", action: "issue_board_edit_prev", context: "IssueBoardEdit" },
+      // A text field's own Cmd+Enter would come first (the textarea adds a line): ours is bound inside it too.
+      { keystroke: "cmd-enter", action: "issue_board_edit_save", context: "IssueBoardEdit" },
+      { keystroke: "cmd-enter", action: "issue_board_edit_save", context: "IssueBoardEdit > Input" },
     ]);
     if (edit.task && !checking()) this.reading = request("task.read", { key: edit.key, id: edit.task.id });
   }
@@ -126,6 +127,7 @@ export class EditDialog {
 
   key(e, cx) {
     if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); }
+    else if (e.keystroke === "enter") { this.save(cx); cx.stop_propagation(); }
   }
 
   cycle(step, cx) {
@@ -177,6 +179,7 @@ export class EditDialog {
       .key_context("IssueBoardEdit")
       .on_action("issue_board_edit_next", (_e, cx) => this.cycle(1, cx))
       .on_action("issue_board_edit_prev", (_e, cx) => this.cycle(-1, cx))
+      .on_action("issue_board_edit_save", (_e, cx) => this.save(cx))
       .w_full().p(18).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(15).font_semibold().child(`${this.taskId ? "Edit" : "New"} ${noun}`))

@@ -1,7 +1,7 @@
 // Forks the focused terminal's Claude Code session, history included (`mod.open claude-fork`),
 // either into a new worktree space (branch <current-branch>_fork from origin's default branch,
 // made by the worktree dialog so the project's setup runs; same as the herdr-fork Claude skill)
-// or into a new tab of the same space. Enter forks, Tab moves between the checkbox and the branch,
+// or into a new tab of the same space. Enter and Cmd+Enter fork, Tab moves between the checkbox and the branch,
 // Space flips the checkbox, Esc cancels.
 // The fork runs with its source's Claude config dir: the repo's (projects.json's board.claudeConfig) when
 // claude-new/claude.sh started the source, else Claude's default ~/.claude.
@@ -35,6 +35,9 @@ export default class ClaudeFork extends View {
     cx.bind_keys([
       { keystroke: "tab", action: "claude_fork_next", context: "ClaudeFork" },
       { keystroke: "shift-tab", action: "claude_fork_prev", context: "ClaudeFork" },
+      // A text field's own Cmd+Enter would come first: ours is bound inside it too.
+      { keystroke: "cmd-enter", action: "claude_fork_start", context: "ClaudeFork" },
+      { keystroke: "cmd-enter", action: "claude_fork_start", context: "ClaudeFork > Input" },
     ]);
   }
 
@@ -93,7 +96,7 @@ export default class ClaudeFork extends View {
 
   key(e, cx) {
     if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); }
-    if (e.key === "enter") { this.submit(cx); cx.stop_propagation(); }
+    if (e.keystroke === "enter") { this.submit(cx); cx.stop_propagation(); }
     if (e.keystroke === "space" && this.at === "toggle") { this.flip(cx); cx.stop_propagation(); }
   }
 
@@ -133,6 +136,7 @@ export default class ClaudeFork extends View {
       .key_context("ClaudeFork")
       .on_action("claude_fork_next", (_e, cx) => this.cycle(1, cx))
       .on_action("claude_fork_prev", (_e, cx) => this.cycle(-1, cx))
+      .on_action("claude_fork_start", (_e, cx) => this.submit(cx))
       .w_full().p(18).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(15).font_semibold().child("Fork Claude session"))

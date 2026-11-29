@@ -65,14 +65,15 @@ async function original(home, c) {
 }
 
 // Builds every copy in a temporary folder, then installs the changed ones only if
-// every patch applied and every changed copy works.
-async function apply() {
+// every patch applied and every changed copy works. step(text) says what it's doing now.
+async function apply(step) {
   const home = appHome();
   const root = (await exec("mktemp", ["-d"])).stdout.trim();
   const patches = PATCHES.map((name) => ({ name }));
   // Own files first: installed before the patched file that imports them.
   const copies = [...FILES.map((f) => ({ from: f, to: f, own: true })), ...COPIES].map((c) => ({ ...c, patches: [] }));
   try {
+    step("Copying Herdr's originals…");
     // A screen's other files (its modules, icons), so the patched screen can be checked whole.
     for (const s of new Set(copies.map(screen).filter(Boolean))) {
       const copied = await exec("sh", ["-c", 'mkdir -p "$(dirname "$2")" && cp -R "$1" "$2"', "sh", `${home}/${s}`, `${root}/${s}`]);
@@ -89,7 +90,8 @@ async function apply() {
       if (copied.code !== 0) c.error = out(copied) || `Couldn't copy ${c.from}.`;
     }
     if (copies.some((c) => c.error)) return { patches, copies };
-    for (const p of patches) {
+    for (const [i, p] of patches.entries()) {
+      step(`Applying ${p.name} (${i + 1} of ${patches.length})…`);
       const file = `${home}/mods/patcher/patches/${p.name}.patch`;
       const text = await readTextFile(file);
       if (text === null) {
@@ -103,9 +105,13 @@ async function apply() {
       else p.error = out(applied) || "git apply failed.";
     }
     if (patches.some((p) => p.error)) return { patches, copies };
-    for (const c of copies) await check(home, root, c);
+    for (const [i, c] of copies.entries()) {
+      step(`Checking ${c.to} (${i + 1} of ${copies.length})…`);
+      await check(home, root, c);
+    }
     if (copies.some((c) => c.error)) return { patches, copies };
     for (const c of copies.filter((c) => c.changed)) {
+      step(`Installing ${c.to}…`);
       // A mod folder is made to match the built one, files the patches no longer create included,
       // except what Herdr writes there (the same files check() ignores). -c: same-size edits within a second.
       const copied = !isMod(c)
@@ -186,10 +192,14 @@ export default class Patcher extends View {
     this.patches = [];
     this.copies = [];
     this.error = "";
+    this.step = "Starting…";
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const { patches, copies } = await apply();
+        const { patches, copies } = await apply((text) => {
+          this.step = text;
+          cx.notify();
+        });
         this.patches = patches;
         this.copies = copies;
         this.failed = [...patches.filter((p) => p.error).map((p) => p.name), ...copies.filter((c) => c.error).map((c) => c.to)];
@@ -233,7 +243,9 @@ export default class Patcher extends View {
     return v_flex().id("patcher").size_full().p(16).gap(10).bg(t.popover).text_size(13)
       .child(div().font_semibold().text_color(t.foreground).child("Patches on Herdr's mods"))
       .child(v_flex().id("patcher-list").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
-        .when(this.running, (el) => el.child(div().text_color(t.muted).child("Applying…")))
+        .when(this.running, (el) => el.child(h_flex().gap(8).text_color(t.muted)
+          .child(div().w(14).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90))
+          .child(div().flex_1().truncate().child(this.step))))
         .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
         .when(this.patches.length > 0, (el) => el.child(heading("Patches")).children(this.patches.map(patchRow)))
         .when(this.copies.some((c) => c.error || c.changed !== undefined), (el) => el.child(heading("Copies")).children(this.copies.map(copyRow))))

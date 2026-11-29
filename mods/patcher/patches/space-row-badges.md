@@ -42,7 +42,11 @@ break the other's context.
   before its git tail (branch text, counts, ahead/behind), so before the badge too. A
   `blocked` agent's icon (waiting on you) is drawn one color, `theme().blocked` (red); a `done`
   one (finished while you weren't looking) in `theme().done` (blue). `working` keeps the
-  program's own look at full opacity, `idle` the same dimmed (opacity 0.4). Only
+  program's own look, shrunk to 10px, centered in an 18px box with a ring around it
+  (new file `halo.svg`: a faint full circle, stroke 2.6, and a 150° arc in 8 segments fading
+  from full to clear, a comet tail) in Claude's orange `#D97757`, one turn every 1500 ms with
+  gpui-kit's `spin`. Chosen over a plain thin arc, which looked choppier at `spin`'s frame rate; the row's other icons sit 3px from the box.
+  `idle` is the program's own look dimmed (opacity 0.4). Only
   agents count: a terminal where Claude has exited (a shell again) has none, and sub-agents
   without a pane aren't in `agents()`. A space with none adds nothing to its row (an empty
   array, so no extra gap). The collapsed rail draws no icons. Clicks on them are the row's.
@@ -63,7 +67,8 @@ break the other's context.
     right after `row()`. It reads `shared("status.reviews")?.[where(w, panes())]`
     with the module-level `where()`. The row's own `on_mouse_down` / `on_mouse_up` drive
     drag and select, so the badge stops modified presses.
-- Icon paths are `mods/status-hub/icons/…`, the hub's own.
+- Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-spaces/halo.svg`
+  (this patch's own file; the path names the copy, not Herdr's `spaces`).
 - `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status` and `program.key`,
   `program.icon`, `program.tint`.
 
@@ -81,7 +86,7 @@ break the other's context.
   stale; the list still works. A gitlab.com remote without glab: `MR ?` ("glab not installed").
 - A space with two Claude Code sessions shows two Claude icons right after its name, before
   its branch and counts; a space with none shows none, its row as before.
-- A session waiting for input shows a dimmed icon; send it a message: full orange while it
-  works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
+- A session waiting for input shows a dimmed icon; send it a message: the icon,
+  smaller, inside an orange ring with a fading tail, turning every 1.5 s while it works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
   then dimmed once you look at it. Exit one (`/exit`): its icon goes.
 - Narrow the sidebar under 160px: the rail shows no icons.

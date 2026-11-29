@@ -1,15 +1,16 @@
 diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 --- a/mods/spaces/claude-icons.js	1969-12-31 19:00:00
-+++ b/mods/spaces/claude-icons.js	2026-11-25 09:40:23
-@@ -0,0 +1,35 @@
++++ b/mods/spaces/claude-icons.js	2026-11-29 14:00:00
+@@ -0,0 +1,43 @@
 +// A space row's Claude Code sessions: one icon per agent in the space whose program is Claude,
 +// in the theme's blocked color while it needs you, its done color once it finished unseen,
-+// dimmed while it's idle.
++// inside a spinning ring while it works, dimmed while it's idle.
 +import { div, image, svg } from "gpui-kit";
 +import { h_flex } from "gpui-base";
 +import { agents } from "herdr";
 +
 +const SIZE = 12;
++const HALO = "#D97757"; // Claude's orange
 +
 +// An array, empty for a space without one, so such a row gets no extra gap.
 +export function claudeIcons(space, t) {
@@ -35,8 +36,20 @@ diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 +  const el = a.program.tint
 +    ? svg(a.program.icon).size(SIZE).flex_none().text_color(t.foreground)
 +    : image(a.program.icon).w(SIZE).h(SIZE).flex_none();
-+  return el.when(a.status === "idle", (e) => e.opacity(0.4));
++  if (a.status !== "working") return el.when(a.status === "idle", (e) => e.opacity(0.4));
++  // working: the icon, a bit smaller, inside a spinning ring in Claude's orange (a fading tail
++  // and a slow turn look smoother than a plain arc at spin's frame rate).
++  const box = SIZE * 1.5;
++  const inner = SIZE * 0.85;
++  return div().relative().size(box).flex_none().flex().items_center().justify_center()
++    .child(el.w(inner).h(inner))
++    .child(svg("mods/my-spaces/halo.svg").absolute().top(0).left(0).size(box).text_color(HALO).spin(1500));
 +}
+diff -ruN a/mods/spaces/halo.svg b/mods/spaces/halo.svg
+--- a/mods/spaces/halo.svg	1969-12-31 19:00:00
++++ b/mods/spaces/halo.svg	2026-11-29 14:00:00
+@@ -0,0 +1,1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="butt" stroke-width="2.6"><circle cx="12" cy="12" r="10.2" stroke-opacity="0.15"/><path d="M8.55 2.40A10.2 10.2 0 0 1 12.00 1.80" stroke-opacity="1.00"/><path d="M5.65 4.02A10.2 10.2 0 0 1 8.72 2.34" stroke-opacity="0.82"/><path d="M3.42 6.48A10.2 10.2 0 0 1 5.79 3.91" stroke-opacity="0.65"/><path d="M2.10 9.53A10.2 10.2 0 0 1 3.52 6.33" stroke-opacity="0.49"/><path d="M1.84 12.84A10.2 10.2 0 0 1 2.15 9.36" stroke-opacity="0.35"/><path d="M2.65 16.07A10.2 10.2 0 0 1 1.82 12.67" stroke-opacity="0.23"/><path d="M4.45 18.86A10.2 10.2 0 0 1 2.58 15.90" stroke-opacity="0.12"/><path d="M7.05 20.92A10.2 10.2 0 0 1 4.33 18.73" stroke-opacity="0.04"/></svg>
 diff -ruN a/mods/spaces/main.js b/mods/spaces/main.js
 --- a/mods/spaces/main.js	2026-11-25 09:40:23
 +++ b/mods/spaces/main.js	2026-11-25 09:40:23

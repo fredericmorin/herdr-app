@@ -1,7 +1,7 @@
 diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 --- a/mods/spaces/claude-icons.js	1969-12-31 19:00:00
 +++ b/mods/spaces/claude-icons.js	2026-11-29 14:00:00
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,42 @@
 +// A space row's Claude Code sessions: one icon per agent in the space whose program is Claude,
 +// in the theme's blocked color while it needs you, its done color once it finished unseen,
 +// inside a spinning ring while it works, dimmed while it's idle.
@@ -37,12 +37,11 @@ diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 +    ? svg(a.program.icon).size(SIZE).flex_none().text_color(t.foreground)
 +    : image(a.program.icon).w(SIZE).h(SIZE).flex_none();
 +  if (a.status !== "working") return el.when(a.status === "idle", (e) => e.opacity(0.4));
-+  // working: the icon, a bit smaller, inside a spinning ring in Claude's orange (a fading tail
-+  // and a slow turn look smoother than a plain arc at spin's frame rate).
-+  const box = SIZE * 1.5;
-+  const inner = SIZE * 0.85;
++  // working: the icon at full size inside a spinning ring in Claude's orange, drawn over its
++  // corners (a fading tail and a slow turn look smoother than a plain arc at spin's frame rate).
++  const box = 16;
 +  return div().relative().size(box).flex_none().flex().items_center().justify_center()
-+    .child(el.w(inner).h(inner))
++    .child(el)
 +    .child(svg("mods/my-spaces/halo.svg").absolute().top(0).left(0).size(box).text_color(HALO).spin(1500));
 +}
 diff -ruN a/mods/spaces/halo.svg b/mods/spaces/halo.svg

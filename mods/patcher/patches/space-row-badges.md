@@ -42,7 +42,8 @@ break the other's context.
   before its git tail (branch text, counts, ahead/behind), so before the badge too. A
   `blocked` agent's icon (waiting on you) is drawn one color, `theme().blocked` (red); a `done`
   one (finished while you weren't looking) in `theme().done` (blue). `working` keeps the
-  program's own look, shrunk to 10px, centered in an 18px box with a ring around it
+  program's own look at its full 12px, centered in a 16px box with a ring drawn over it (the
+  ring crosses the icon's corners)
   (new file `halo.svg`: a faint full circle, stroke 2.6, and a 150° arc in 8 segments fading
   from full to clear, a comet tail) in Claude's orange `#D97757`, one turn every 1500 ms with
   gpui-kit's `spin`. Chosen over a plain thin arc, which looked choppier at `spin`'s frame rate; the row's other icons sit 3px from the box.
@@ -87,6 +88,6 @@ break the other's context.
 - A space with two Claude Code sessions shows two Claude icons right after its name, before
   its branch and counts; a space with none shows none, its row as before.
 - A session waiting for input shows a dimmed icon; send it a message: the icon,
-  smaller, inside an orange ring with a fading tail, turning every 1.5 s while it works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
+  full size, inside an orange ring with a fading tail, turning every 1.5 s while it works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
   then dimmed once you look at it. Exit one (`/exit`): its icon goes.
 - Narrow the sidebar under 160px: the rail shows no icons.

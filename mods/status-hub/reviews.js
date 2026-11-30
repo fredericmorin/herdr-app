@@ -193,10 +193,15 @@ export class ReviewStatus {
 
   // places: [{ key, machine, folder, branch, repo, main }], keyed like status.git. A checkout
   // is looked at once a minute, at once when its branch changes, and soon after a command or an
-  // agent's turn ends there (`ended`: their keys).
-  refresh(places, ended, cx) {
+  // agent's turn ends there (`ended`: their keys), and at once, uncached, when asked (`asked`: their keys).
+  refresh(places, ended, asked, cx) {
     this.places = new Map(places.filter((place) => place.folder && place.repo && !SKIPPED.has(place.branch)).map((place) => [place.key, place]));
     for (const key of ended) if (this.places.has(key)) this.nudged.add(key);
+    // Forgetting the last look makes it due now, past NUDGE_GAP_MS; nudged skips the cache.
+    for (const key of asked) if (this.places.has(key)) {
+      this.nudged.add(key);
+      this.checked.delete(key);
+    }
     for (const key of this.nudged) if (!this.places.has(key)) this.nudged.delete(key);
     let gone = false;
     for (const key of this.entries.keys()) if (!this.places.has(key)) {

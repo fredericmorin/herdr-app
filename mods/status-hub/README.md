@@ -111,6 +111,10 @@ Review = { host: "github" | "gitlab", repository, number, title, url,
 - Git runs on the space's machine; gh and glab run on this computer.
 - Readers: my-spaces' PR badge (step 3), the status bar (step 5), the Board's cards
   (`mods/issue-board`: a card's session's space, and its Fix CI button).
+- `status.look = { where, at }`, written by my-spaces when the already selected row is
+  clicked (selecting another space needs nothing: the hub sees the focus change): the hub
+  looks `where` up again at once, uncached, without the 10 s gap between nudges. `at`:
+  `Date.now()`; one newer than the last taken counts once.
 
 ### `status.board`
 

@@ -33,6 +33,9 @@ break the other's context.
   While the hub's gh/glab lookup for the row runs (`entry.refreshing`), the badge pulses
   (opacity 1 to 0.4, 1.2 s, gpui-kit's `loop`); with nothing known yet, a dim
   `pull-request` icon pulses in its place. Nothing is added beside it, so the row doesn't shift.
+- A plain click on the row that is already selected asks the hub for a fresh lookup: it
+  writes shared `status.look = { where, at }` (README.md) instead of `space.select`, which
+  changes nothing there. A click on another row selects it, and the hub looks at it then.
 - A row shows the hub's entry only while its `branch` equals the row's git branch
   (`g?.branch`), so a branch switch hides the old badge at once, before the hub looks again.
 - `my-spaces`, Claude icons: new file `claude-icons.js`, `claudeIcons(space, t)`. For every
@@ -68,6 +71,10 @@ break the other's context.
     right after `row()`. It reads `shared("status.reviews")?.[where(w, panes())]`
     with the module-level `where()`. The row's own `on_mouse_down` / `on_mouse_up` drive
     drag and select, so the badge stops modified presses.
+  - `row(...)`'s `on_mouse_up("left", ...)` ending in
+    `} else if (from === w.id) run("space.select", { id: w.id });`, with `const on = w.active;`
+    earlier in `row()`: the already-selected case goes in a branch before it. Relies on
+    `setShared` being imported.
 - Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-spaces/halo.svg`
   (this patch's own file; the path names the copy, not Herdr's `spaces`).
 - `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status` and `program.key`,
@@ -82,6 +89,7 @@ break the other's context.
 - Cmd-click the number: the PR opens in the browser and the space isn't selected or
   dragged. A plain click selects the space.
 - Select another space: its badge pulses for as long as gh/glab runs, then stays still.
+- Click the selected space's row again: its badge pulses again, even right after the last look.
 - Switch the branch: the old PR disappears at once, the new one (if any) appears.
 - `gh auth logout` (or no network): a dim `PR ?` with the error, or the last PR marked
   stale; the list still works. A gitlab.com remote without glab: `MR ?` ("glab not installed").

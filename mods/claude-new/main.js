@@ -19,13 +19,14 @@
 // The branch is required for a worktree; `claude -p` suggests one from the prompt while it's
 // typed (<user>_<words_with_underscores>, user from `whoami`), until the branch is edited by hand.
 // Props { branch } fill it instead, as if typed (the Board's Linear Start: the issue's own branch name).
-// The message is multi-line: Enter adds a line there and starts anywhere else, Cmd+Enter starts from anywhere,
-// Space flips the focused checkbox, Esc cancels.
+// Keys as in every dialog of ours (./dialog.js): Cmd+Enter starts from anywhere, Enter too outside the
+// multi-line message, Tab moves, Space flips a box, ←/→ pick a model or effort, Esc cancels.
 // Claude starts through ./claude.sh, which gives it the repo's Claude config dir (projects.json's
 // board.claudeConfig) as CLAUDE_CONFIG_DIR; the branch naming uses the same dir (./config-dir.mjs).
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, run, focused, props, closeOverlay, theme, exec, home, checking, setShared, spaces, appHome, readTextFile } from "herdr";
+import { Dialog } from "./dialog.js";
 
 // How long typing pauses before the prompt is sent for a branch name.
 const DEBOUNCE = 700;
@@ -134,14 +135,13 @@ export default class ClaudeNew extends View {
     if (!checking()) cx.spawn(async () => {
       try { this.user = (await exec("whoami", [])).stdout.trim(); } catch {}
     });
+    this.dialog = new Dialog(cx, { submit: (cx) => this.submit(cx) });
     this.input = TextareaState.new({ placeholder: "First message (optional)", rows: 4 });
     this.input.set_auto_grow(4, 14);
-    this.at = "message"; // what has the keyboard, for Tab: "message", "toggle", "plan", "model", "effort" or "branch"
-    this.input.on("focus", (_e, cx) => { this.at = "message"; cx.notify(); });
+    this.dialog.text("message", this.input, { multiline: true });
     this.input.on("change", (_e, cx) => this.promptChanged(cx));
     this.branch = InputState.new({ placeholder: "Branch (required, suggested from the message)" });
-    this.branch.on("submit", (_e, cx) => this.submit(cx));
-    this.branch.on("focus", (_e, cx) => { this.at = "branch"; cx.notify(); });
+    this.dialog.text("branch", this.branch);
     this.branch.on("change", (_e, cx) => {
       const value = this.branch.value().trim();
       // Clearing the field hands it back to the suggestions.
@@ -154,21 +154,7 @@ export default class ClaudeNew extends View {
       this.input.set_value(p.message);
       this.promptChanged(cx);
     }
-    this.input.focus();
-    // Refocus late in case opening took the keyboard, unless Tab has already moved on.
-    cx.timer.after(600, () => { if (this.at === "message") this.input.focus(); });
-    this.handle = cx.focus_handle();
-    this.modelHandle = cx.focus_handle();
-    this.effortHandle = cx.focus_handle();
-    // The window binds Tab to move focus across the whole window, before any on_key_down
-    // sees it: bindings of our own, deeper in, come first and keep Tab in the dialog.
-    cx.bind_keys([
-      { keystroke: "tab", action: "claude_new_next", context: "ClaudeNew" },
-      { keystroke: "shift-tab", action: "claude_new_prev", context: "ClaudeNew" },
-      // A text field's own Cmd+Enter would come first (the textarea adds a line): ours is bound inside it too.
-      { keystroke: "cmd-enter", action: "claude_new_start", context: "ClaudeNew" },
-      { keystroke: "cmd-enter", action: "claude_new_start", context: "ClaudeNew > Input" },
-    ]);
+    this.dialog.start("message", cx);
   }
 
   promptChanged(cx) {
@@ -215,8 +201,7 @@ export default class ClaudeNew extends View {
       // A name for this prompt is on its way: start once it's in.
       if (this.naming) { this.pending = true; cx.notify(); return; }
       this.error = "Type a branch name.";
-      this.branch.focus();
-      cx.notify();
+      this.dialog.focusAt("branch", cx);
       return;
     }
     // Enter can reach both the branch field's submit and the dialog's key handler: start once.
@@ -246,109 +231,40 @@ export default class ClaudeNew extends View {
     openOverlay({ mod: "worktree-request", kind: "dialog", width: 340, props: { request } });
   }
 
-  key(e, cx) {
-    if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); }
-    else if (e.keystroke === "enter") { this.submit(cx); cx.stop_propagation(); }
-    else if (e.keystroke === "space" && this.at === "toggle") { this.toggleWorktree(cx); cx.stop_propagation(); }
-    else if (e.keystroke === "space" && this.at === "plan") { this.togglePlan(cx); cx.stop_propagation(); }
-  }
-
-  cycle(step, cx) {
-    const order = ["message", "toggle", "plan", "model", "effort", ...(this.worktree ? ["branch"] : [])];
-    this.focusAt(order[(order.indexOf(this.at) + step + order.length) % order.length], cx);
-  }
-
-  focusAt(at, cx) {
-    this.at = at;
-    if (at === "message") this.input.focus();
-    else if (at === "branch") this.branch.focus();
-    else if (at === "model") this.modelHandle.focus();
-    else if (at === "effort") this.effortHandle.focus();
-    else this.handle.focus();  // the checkboxes: key() flips the one `at` names on Space
-    cx.notify();
-  }
-
-  toggleWorktree(cx) {
+  toggleWorktree() {
     this.worktree = !this.worktree;
     this.clicked.worktree = true;
     this.error = "";
-    cx.notify();
   }
 
-  togglePlan(cx) {
+  togglePlan() {
     this.plan = !this.plan;
     this.clicked.plan = true;
-    cx.notify();
   }
 
   render() {
     const t = theme();
-    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
-      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
-      .hover(s => s.opacity(0.88)).on_click(action).child(text);
-    const field = (el, border) => el.px(10).rounded(9).border_1().border_color(border)
-      .bg(t.background).text_size(12.8).text_color(t.foreground);
-    // Not focusable: GPUI clicks a focused element on Enter too, so Enter would flip it as it starts.
-    // Tab puts the dialog's own handle there (the ring shows it), and key() flips it on Space.
-    const checkbox = (id, at, on, label, flip) => h_flex().id(id).gap(8).items_center()
-      .cursor_pointer().px(4).py(2).rounded(6).border_1().border_color(this.at === at ? t.accent : t.popover)
-      .on_click((_e, cx) => { flip(cx); this.focusAt(at, cx); })
-      .child(h_flex().w(16).h(16).rounded(4).border_1().items_center().justify_center()
-        .border_color(on ? t.accent : t.input).bg(on ? t.accent : t.background)
-        .text_size(11).text_color(t.accent_foreground).child(on ? "✓" : ""))
-      .child(div().text_size(12.5).child(label));
-    const toggles = h_flex().gap(12)
-      .child(checkbox("cn-worktree", "toggle", this.worktree, "New worktree", (cx) => this.toggleWorktree(cx)))
-      .child(checkbox("cn-plan", "plan", this.plan, "Plan mode", (cx) => this.togglePlan(cx)));
-    // Chips with Default ("") first. Focusable so Tab reaches the row; ←/→ move the choice there.
-    const choice = (id, handle, at, label, values, current, set) => {
-      const all = ["", ...values];
-      return h_flex().id(id).track_focus(handle).gap(4).items_center().px(4).py(2).rounded(6)
-        .border_1().border_color(this.at === at ? t.accent : t.popover)
-        .on_key_down((e, cx) => {
-          const step = e.key === "right" ? 1 : e.key === "left" ? -1 : 0;
-          if (!step) return;
-          set(all[(all.indexOf(current) + step + all.length) % all.length]);
-          cx.stop_propagation();
-          cx.notify();
-        })
-        .child(div().w(48).text_size(12.5).text_color(t.muted).child(label))
-        .children(all.map((v) => h_flex().id(`${id}-${v || "default"}`).h(24).px(9).items_center().rounded(6)
-          .border_1().border_color(v === current ? t.accent : t.input).bg(v === current ? t.accent : t.background)
-          .text_size(12).text_color(v === current ? t.accent_foreground : t.foreground).cursor_pointer()
-          .on_click((_e, cx) => { set(v); this.focusAt(at, cx); }).child(v || "Default")));
-    };
-    const settings = v_flex().gap(4)
-      .child(choice("cn-model", this.modelHandle, "model", "Model", this.models, this.model, (v) => { this.model = v; }))
-      .child(choice("cn-effort", this.effortHandle, "effort", "Effort", this.efforts, this.effort, (v) => { this.effort = v; }));
-    const note = this.error ? [this.error, t.blocked]
+    const d = this.dialog;
+    const note = !this.worktree ? null
+      : this.error ? [this.error, t.blocked]
       : this.naming ? ["Naming the branch from the message…", t.dim]
       : null;
-    return v_flex().id("claude-new").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .key_context("ClaudeNew")
-      .on_action("claude_new_next", (_e, cx) => this.cycle(1, cx))
-      .on_action("claude_new_prev", (_e, cx) => this.cycle(-1, cx))
-      .on_action("claude_new_start", (_e, cx) => this.submit(cx))
-      .w_full().p(18).bg(t.popover).text_color(t.foreground)
-      .child(h_flex().items_center()
-        .child(div().flex_1().text_size(15).font_semibold().child("New Claude session"))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
-      .child(div().pt(6).pb(14).text_size(11.5).text_color(t.dim)
-        .child(this.worktree
-          ? `A new worktree of ${this.target?.cwd ?? "the focused terminal's repo"}, from origin's default branch`
-          : `A new tab in this space, in ${this.target?.cwd ?? "the focused terminal's folder"}`))
+    return d.frame(t, "claude-new")
+      .child(d.header(t, "New Claude session"))
+      .child(d.detail(t, this.worktree
+        ? `A new worktree of ${this.target?.cwd ?? "the focused terminal's repo"}, from origin's default branch`
+        : `A new tab in this space, in ${this.target?.cwd ?? "the focused terminal's folder"}`))
       .when(Boolean(this.settingsError), (el) => el.child(div().pb(10).text_size(11).text_color(t.blocked).child(this.settingsError)))
-      .child(field(Textarea.new(this.input).py(8), t.accent))
-      .child(div().h(12))
-      .child(toggles)
-      .child(div().h(8))
-      .child(settings)
-      .when(this.worktree, (el) => el.child(div().h(8)).child(field(Input.new(this.branch).h(36), this.error ? t.blocked : t.input))
-        .child(div().h(16).pt(4).text_size(11).text_color(note?.[1] ?? t.dim).child(note?.[0] ?? "")))
-      .child(h_flex().pt(16).gap(8).items_center()
-        .child(div().flex_1().text_size(11).text_color(t.dim).child("⌘↩ to start"))
-        .child(button("cn-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
-        .child(button("cn-start", this.pending ? "Waiting for branch…" : "Start", true, (_e, cx) => this.submit(cx))));
+      .child(v_flex().gap(8)
+        .child(d.field(t, "message"))
+        .child(h_flex().gap(12)
+          .child(d.checkbox(t, "worktree", this.worktree, "New worktree", () => this.toggleWorktree()))
+          .child(d.checkbox(t, "plan", this.plan, "Plan mode", () => this.togglePlan())))
+        .child(v_flex().gap(4)
+          .child(d.choice(t, "model", "Model", this.models, this.model, (v) => { this.model = v; }))
+          .child(d.choice(t, "effort", "Effort", this.efforts, this.effort, (v) => { this.effort = v; })))
+        .when(this.worktree, (el) => el.child(d.field(t, "branch", Boolean(this.error)))))
+      .child(d.note(t, note?.[0], note?.[1]))
+      .child(d.footer(t, "Start", this.pending && "Waiting for branch…"));
   }
 }

@@ -13,6 +13,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, readTextFile, writeTextFile, notify, props, closeOverlay, run, theme, shared, checking, updates } from "herdr";
 import { ensureProjects } from "./projects.js";
+import { Dialog } from "./dialog.js";
 
 // Herdr's originals that get a personal copy (a mod folder or a file), and the copy. A file
 // whose copy is itself (`to` = `from`) is patched in place: see original().
@@ -178,6 +179,11 @@ export default class Patcher extends View {
     this.copies = [];
     this.failed = [];
     this.error = "";
+    // Opened as a window: our dialogs' look and keys (./dialog.js); Enter and Esc close it.
+    if (this.overlay) {
+      this.dialog = new Dialog(cx, { submit: () => closeOverlay(this.overlay) });
+      this.dialog.start(null, cx);
+    }
     if (checking()) return;
     this.apply(cx);
     if (!this.overlay)
@@ -223,9 +229,7 @@ export default class Patcher extends View {
   render(cx) {
     if (!this.overlay) return div();
     const t = theme();
-    const button = (id, label, onClick) =>
-      div().id(id).px(10).py(5).rounded(6).border(1).border_color(t.input).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click(onClick).child(label);
+    const d = this.dialog;
     const row = (ok, name, state, detail) =>
       v_flex().gap(2)
         .child(h_flex().gap(8)
@@ -240,8 +244,8 @@ export default class Patcher extends View {
     const copyRow = (c) =>
       row(!c.error, c.to, c.error ? "failed" : c.changed ? "updated" : c.changed === false ? "up to date" : "not built",
         c.error ? `${c.error}\nPatched by: ${c.patches.join(", ") || "nothing"}` : "");
-    return v_flex().id("patcher").size_full().p(16).gap(10).bg(t.popover).text_size(13)
-      .child(div().font_semibold().text_color(t.foreground).child("Patches on Herdr's mods"))
+    return d.frame(t, "patcher").size_full().min_h(0).gap(10).text_size(13)
+      .child(d.header(t, "Patches on Herdr's mods"))
       .child(v_flex().id("patcher-list").flex_1().min_h(0).gap(8).overflow_y_scrollbar()
         .when(this.running, (el) => el.child(h_flex().gap(8).text_color(t.muted)
           .child(div().w(14).frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90))
@@ -253,8 +257,8 @@ export default class Patcher extends View {
         .child("Nothing was changed: the last working copies stay. Fix the patch (mods/patcher/README.md says how) and it applies again.")))
       .child(h_flex().gap(8).justify_end()
         .when(!this.running && !this.failed.length && shared("layout") !== LAYOUT,
-          (el) => el.child(button("switch", `Use the ${LAYOUT} layout`, () => run("layout.switch", { name: LAYOUT }))))
-        .when(!this.running, (el) => el.child(button("again", "Apply again", (_e, cx) => this.apply(cx))))
-        .child(button("close", "Close", () => closeOverlay(this.overlay))));
+          (el) => el.child(d.button(t, "switch", `Use the ${LAYOUT} layout`, false, () => run("layout.switch", { name: LAYOUT }))))
+        .when(!this.running, (el) => el.child(d.button(t, "again", "Apply again", false, (_e, cx) => this.apply(cx))))
+        .child(d.button(t, "close", "Close", true, () => closeOverlay(this.overlay))));
   }
 }

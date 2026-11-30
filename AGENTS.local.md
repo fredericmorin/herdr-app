@@ -11,3 +11,9 @@ patch: `mods/patcher/README.md`.
 PR/MR status once and publishes them as shared `status.*` keys (contract:
 `mods/status-hub/README.md`); a new mod reads those instead of running git or gh
 itself.
+
+**Dialogs:** our dialogs (`claude-new`, `claude-fork`, `issue-board`'s edit dialog, the
+`patcher` window) share their look and keyboard through `dialog.js`, the same file in each
+of those mods (a mod can't import another mod's files, symlinks included). A new dialog
+uses it too. Change `mods/claude-new/dialog.js`, then copy it over the others (the command
+is at its top).

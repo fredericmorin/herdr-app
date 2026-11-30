@@ -224,9 +224,8 @@ export default class ClaudeNew extends View {
       ? ["sh", "-c", 'hc label "$HC_TERMINAL_ID" "$1" >/dev/null; shift; exec "$@"', "sh", p.label, ...claude]
       : claude;
     if (!this.worktree) {
-      // In the background: starting a session doesn't take the keyboard from the work on screen.
-      if (!this.target?.space && this.target?.cwd) run("space.new", { folder: this.target.cwd, argv, focus: false });
-      else run("tab.new", { space: this.target?.space, folder: this.target?.cwd, argv, focus: false });
+      if (!this.target?.space && this.target?.cwd) run("space.new", { folder: this.target.cwd, argv });
+      else run("tab.new", { space: this.target?.space, folder: this.target?.cwd, argv });
       return;
     }
     const request = { space: this.target?.space, folder: this.target?.cwd, argv, branch };

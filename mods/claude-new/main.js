@@ -173,8 +173,9 @@ export default class ClaudeNew extends View {
         let name = "";
         try {
           const dir = await this.claudeDir;
+          // User settings stay on: they can hold the auth (apiKeyHelper), and without it claude -p can't sign in.
           const r = await exec("env", [...(dir ? [`CLAUDE_CONFIG_DIR=${dir}`] : []), "claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence",
-            "--strict-mcp-config", "--setting-sources", "", "--system-prompt", NAMING, "--", prompt],
+            "--strict-mcp-config", "--setting-sources", "user", "--system-prompt", NAMING, "--", prompt],
             { cwd: home(), timeout: 30_000 });
           const slug = r.code === 0 ? toSlug(r.stdout) : "";
           if (slug) name = this.user ? `${this.user}_${slug}` : slug;

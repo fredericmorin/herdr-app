@@ -19,9 +19,9 @@ In `mods/worktree` → `my-worktree` (the New / Open / Remove worktree dialog):
   `argv`), so its output shows there; a shell stays open after it. If the caller passed its
   own `argv` (an agent), that starts after the setup.
 - Background creation: New worktree doesn't run `git worktree add` itself. It appends a job
-  `{ kind: "add", on, top, add, path, tab, argv }` to the shared value `worktree-jobs.queue`
+  `{ kind: "add", on, top, add, path, tab, argv, focus }` to the shared value `worktree-jobs.queue`
   and closes; `mods/worktree-jobs` (floated by `remove-locked-worktrees`) runs the add, then
-  `space.new` with that `argv`, and posts an error toast if git refuses. Closing the dialog
+  `space.new` with that `argv` (and `focus`, the caller's prop: false keeps the shown space), and posts an error toast if git refuses. Closing the dialog
   early no longer leaves a worktree with no space. It's here because it replaces the
   `space.new` line this patch already owns (for the setup).
 - `deleteBranch: true`: Remove worktree also deletes the worktree's branch with

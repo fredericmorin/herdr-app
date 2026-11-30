@@ -82,7 +82,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
 +    const setup = this.worktrees.setup;
 +    const argv = setup ? ["sh", "-c", p.argv ? `${setup}\nexec "$@"` : setup, "sh", ...(p.argv ?? [])] : p.argv;
 +    // In the background: git worktree add, then the space; a toast says if git refuses.
-+    queueCreation({ kind: "add", on: this.on ?? null, top: this.repo.top, add, path, tab: p.tab, argv });
++    queueCreation({ kind: "add", on: this.on ?? null, top: this.repo.top, add, path, tab: p.tab, argv, focus: p.focus });
      return "";
    }
  

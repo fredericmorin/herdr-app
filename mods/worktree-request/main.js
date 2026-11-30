@@ -9,6 +9,8 @@
 //   ~/.cache/herdr/worktree-request.json (plus `created`, ms) and runs
 //   `herdr-app do mod.open --name worktree-request`. Scripts make their branch themselves.
 //   Used by ~/.claude/skills/herdr-fork/fork.sh and fanout-run-step/spawn.sh.
+// Every request starts a Claude session: its new space opens in the background (focus: false),
+// so the work on screen keeps the keyboard.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { home, exec, run, readTextFile, openOverlay, props, closeOverlay, notify, theme, spaces, panes, checking } from "herdr";
@@ -101,7 +103,7 @@ export default class WorktreeRequest extends View {
   async open() {
     if (props()?.request) {
       const request = await prepare(props().request);
-      if (request) openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true } });
+      if (request) openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true, focus: false } });
       return;
     }
     const file = `${home()}/.cache/herdr/worktree-request.json`;
@@ -112,7 +114,7 @@ export default class WorktreeRequest extends View {
     const { created, ...request } = JSON.parse(text);
     if (!(Date.now() - created < FRESH)) throw new Error(`The request in ${file} is stale.`);
     if (!request.branch) throw new Error("The request has no branch.");
-    openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true } });
+    openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true, focus: false } });
   }
 
   render() {

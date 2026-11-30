@@ -1,8 +1,8 @@
 // Worktree jobs: runs the worktree dialog's creations and removals in the background, so
 // closing the dialog (or clicking outside it) doesn't stop them. The dialog (my-worktree)
 // checks and asks first, then appends a job to the shared value "worktree-jobs.queue" and closes:
-// - { kind: "add", on, top, add, path, tab, argv } (patch project-worktree-settings): `git <add>`
-//   run in `top` on machine `on` (null: here), then a space on `path` running `argv`; a toast
+// - { kind: "add", on, top, add, path, tab, argv, focus } (patch project-worktree-settings): `git <add>`
+//   run in `top` on machine `on` (null: here), then a space on `path` running `argv` (focus: false keeps the shown space); a toast
 //   only when git refuses (the space opening says it worked).
 // - { kind: "remove", on, main, top, forced, branch } (patch remove-locked-worktrees):
 //   `git worktree remove <forced> <top>` run in the main checkout `main` (the dialog already
@@ -54,7 +54,7 @@ async function add(job) {
     return;
   }
   // Unnamed, so the space follows the checkout folder and nests under the repo.
-  run("space.new", { folder: job.path, machine: job.on ?? "", tab: job.tab, argv: job.argv });
+  run("space.new", { folder: job.path, machine: job.on ?? "", tab: job.tab, argv: job.argv, ...(job.focus === false ? { focus: false } : {}) });
 }
 
 async function remove(job) {

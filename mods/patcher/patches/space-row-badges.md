@@ -51,8 +51,9 @@ break the other's context.
   from full to clear, a comet tail) in Claude's orange `#D97757`, one turn every 1500 ms with
   gpui-kit's `spin`. Chosen over a plain thin arc, which looked choppier at `spin`'s frame rate; the row's other icons sit 3px from the box.
   `idle` is the program's own look dimmed (opacity 0.4). The session with the keyboard
-  (`focused`: one agent in the whole sidebar) keeps its status look inside a box: 2px padding,
-  5px corners, 1px sides in `theme().accent` at 25% (`#rrggbb` + `40`) and a solid 2px accent
+  (`focused`: one agent in the whole sidebar) keeps its status look centered in a box 22px tall and at least 22px wide (the working ring's
+  16px plus 2px padding and the border, so the box never changes size with the status), 2px side padding,
+  5px corners, 1px sides in `theme().foreground` at 25% (`#rrggbb` + `40`) and a 2px `theme().muted`
   bottom that curves up into the corners (a second box with the same corners and only
   `border_b(2)`, laid over the first: an element has one border color). Only
   agents count: a terminal where Claude has exited (a shell again) has none, and sub-agents
@@ -83,7 +84,7 @@ break the other's context.
   (this patch's own file; the path names the copy, not Herdr's `spaces`).
 - `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status`, `focused` (true
   for the one agent with the keyboard, not one per space) and `program.key`, `program.icon`,
-  `program.tint`; `theme().accent` as `#rrggbb` (anything else draws the sides solid).
+  `program.tint`; `theme().foreground` as `#rrggbb` (anything else draws the sides solid).
 
 ## How to check it works
 
@@ -103,7 +104,7 @@ break the other's context.
 - A session waiting for input shows a dimmed icon; send it a message: the icon,
   full size, inside an orange ring with a fading tail, turning every 1.5 s while it works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
   then dimmed once you look at it. Exit one (`/exit`): its icon goes.
-- Click into a Claude session: its icon, and only its, sits in a faint accent box with a
+- Click into a Claude session: its icon, and only its, sits in a faint box in the text color with a muted
   solid curved bottom, whatever its status (dimmed, ringed, red, blue). Click a shell or
   another space's session: the box moves with the keyboard; no icon has it while a
   non-Claude pane has the keyboard.

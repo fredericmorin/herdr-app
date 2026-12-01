@@ -5,7 +5,7 @@ diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 +// A space row's Claude Code sessions: one icon per agent in the space whose program is Claude,
 +// in the theme's blocked color while it needs you, its done color once it finished unseen,
 +// inside a spinning ring while it works, dimmed while it's idle. The one with the keyboard sits in a
-+// box with faint accent sides and a solid accent bottom.
++// box with faint sides in the text color and a muted bottom.
 +import { div, image, svg } from "gpui-kit";
 +import { h_flex } from "gpui-base";
 +import { agents } from "herdr";
@@ -26,11 +26,11 @@ diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 +}
 +
 +// One border color per element, so the solid bottom is a second box laid over the faint one,
-+// with the same corners so it curves up into them.
++// with the same corners so it curves up into them. 22px tall and wide at least: the working ring's size, so it never resizes.
 +function marked(el, t) {
-+  return div().relative().flex_none().p(2).rounded(5).border(1).border_color(faint(t.accent))
++  return div().relative().flex_none().h(22).min_w(22).px(2).flex().items_center().justify_center().rounded(5).border(1).border_color(faint(t.foreground))
 +    .child(el)
-+    .child(div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(5).border_b(2).border_color(t.accent));
++    .child(div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(5).border_b(2).border_color(t.muted));
 +}
 +
 +// A #rrggbb theme color at 25%.

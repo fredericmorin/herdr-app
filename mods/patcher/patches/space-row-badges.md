@@ -50,7 +50,11 @@ break the other's context.
   (new file `halo.svg`: a faint full circle, stroke 2.6, and a 150° arc in 8 segments fading
   from full to clear, a comet tail) in Claude's orange `#D97757`, one turn every 1500 ms with
   gpui-kit's `spin`. Chosen over a plain thin arc, which looked choppier at `spin`'s frame rate; the row's other icons sit 3px from the box.
-  `idle` is the program's own look dimmed (opacity 0.4). Only
+  `idle` is the program's own look dimmed (opacity 0.4). The session with the keyboard
+  (`focused`: one agent in the whole sidebar) keeps its status look inside a box: 2px padding,
+  5px corners, 1px sides in `theme().accent` at 25% (`#rrggbb` + `40`) and a solid 2px accent
+  bottom that curves up into the corners (a second box with the same corners and only
+  `border_b(2)`, laid over the first: an element has one border color). Only
   agents count: a terminal where Claude has exited (a shell again) has none, and sub-agents
   without a pane aren't in `agents()`. A space with none adds nothing to its row (an empty
   array, so no extra gap). The collapsed rail draws no icons. Clicks on them are the row's.
@@ -77,8 +81,9 @@ break the other's context.
     `setShared` being imported.
 - Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-spaces/halo.svg`
   (this patch's own file; the path names the copy, not Herdr's `spaces`).
-- `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status` and `program.key`,
-  `program.icon`, `program.tint`.
+- `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status`, `focused` (true
+  for the one agent with the keyboard, not one per space) and `program.key`, `program.icon`,
+  `program.tint`; `theme().accent` as `#rrggbb` (anything else draws the sides solid).
 
 ## How to check it works
 
@@ -98,4 +103,8 @@ break the other's context.
 - A session waiting for input shows a dimmed icon; send it a message: the icon,
   full size, inside an orange ring with a fading tail, turning every 1.5 s while it works. One asking permission is red, between two `!`; one that finished in an unselected space is blue,
   then dimmed once you look at it. Exit one (`/exit`): its icon goes.
+- Click into a Claude session: its icon, and only its, sits in a faint accent box with a
+  solid curved bottom, whatever its status (dimmed, ringed, red, blue). Click a shell or
+  another space's session: the box moves with the keyboard; no icon has it while a
+  non-Claude pane has the keyboard.
 - Narrow the sidebar under 160px: the rail shows no icons.

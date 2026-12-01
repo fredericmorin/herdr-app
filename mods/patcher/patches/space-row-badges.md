@@ -58,7 +58,9 @@ break the other's context.
   `border_b(2)`, laid over the first: an element has one border color). Only
   agents count: a terminal where Claude has exited (a shell again) has none, and sub-agents
   without a pane aren't in `agents()`. A space with none adds nothing to its row (an empty
-  array, so no extra gap). The collapsed rail draws no icons. Clicks on them are the row's.
+  array, so no extra gap). The collapsed rail draws no icons. A click on an icon runs `pane.focus { pane: a.pane }`, which shows
+  that session's space and tab and gives it the keyboard; the icon stops the press and release so the
+  row neither selects its space nor starts a drag (a drag can't start on an icon).
 
 ## What it expects from Herdr's original
 
@@ -82,9 +84,9 @@ break the other's context.
     `setShared` being imported.
 - Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-spaces/halo.svg`
   (this patch's own file; the path names the copy, not Herdr's `spaces`).
-- `herdr`'s `agents()` with `space` (the same ids as `spaces()`), `status`, `focused` (true
+- `herdr`'s `agents()` with `space`, `pane` (the same ids as `spaces()`), `status`, `focused` (true
   for the one agent with the keyboard, not one per space) and `program.key`, `program.icon`,
-  `program.tint`; `theme().foreground` as `#rrggbb` (anything else draws the sides solid).
+  `program.tint`; `pane.focus {pane}` switching to the pane's space and tab; `theme().foreground` as `#rrggbb` (anything else draws the sides solid).
 
 ## How to check it works
 
@@ -108,4 +110,6 @@ break the other's context.
   solid curved bottom, whatever its status (dimmed, ringed, red, blue). Click a shell or
   another space's session: the box moves with the keyboard; no icon has it while a
   non-Claude pane has the keyboard.
+- Click a Claude icon in another space's row (or one in another tab of this space): that space and
+  tab show, and that session has the keyboard (its icon gets the box).
 - Narrow the sidebar under 160px: the rail shows no icons.

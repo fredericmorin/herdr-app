@@ -1,14 +1,14 @@
 diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 --- a/mods/spaces/claude-icons.js	1969-12-31 19:00:00
 +++ b/mods/spaces/claude-icons.js	2026-12-01 09:06:49
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,69 @@
 +// A space row's Claude Code sessions: one icon per agent in the space whose program is Claude,
 +// in the theme's blocked color while it needs you, its done color once it finished unseen,
 +// inside a spinning ring while it works, dimmed while it's idle. The one with the keyboard sits in a
 +// box with faint sides in the text color and a muted bottom.
 +import { div, image, svg } from "gpui-kit";
 +import { h_flex } from "gpui-base";
-+import { agents } from "herdr";
++import { agents, run } from "herdr";
 +
 +const SIZE = 12;
 +const HALO = "#D97757"; // Claude's orange
@@ -21,8 +21,17 @@ diff -ruN a/mods/spaces/claude-icons.js b/mods/spaces/claude-icons.js
 +    .children(list.map((a) => icon(a, t)))];
 +}
 +
++// A click goes straight to the session's pane (its space and tab too); the row's own mouse
++// handlers would select the space or start a drag, so they don't see it.
 +function icon(a, t) {
-+  return a.focused ? marked(look(a, t), t) : look(a, t);
++  return h_flex().id(`claude-${a.pane}`).flex_none().cursor_pointer()
++    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
++    .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
++    .on_click((_e, cx) => {
++      cx.stop_propagation();
++      run("pane.focus", { pane: a.pane });
++    })
++    .child(a.focused ? marked(look(a, t), t) : look(a, t));
 +}
 +
 +// One border color per element, so the solid bottom is a second box laid over the faint one,

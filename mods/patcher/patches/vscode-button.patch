@@ -10,5 +10,5 @@ diff -ru -U1 a/mods/tabs/main.js b/mods/tabs/main.js
 +    // because open-all-worktrees owns that line.
 +    const button = (id, label, action) => id !== "tab-new" ? plainButton(id, label, action)
 +      : h_flex().flex_none().gap(3).child(plainButton(id, label, action))
-+        .child(plainButton("open-vscode", image("mods/vscode/icon.png").size(14), () => run("mod.open", { name: "vscode" })));
++        .child(plainButton("open-vscode", image("mods/vscode/icon.png").size(26), () => run("mod.open", { name: "vscode" })));
      const item = (c, i) => {

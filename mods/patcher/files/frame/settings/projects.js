@@ -1,6 +1,6 @@
 // Settings → Projects: edits ~/.config/herdr-app/projects.json, the per-project settings read by the
-// patched worktree dialog (worktrees), claude-new (board_start, new_session), the Board (board) and the
-// status hub's PR badges (github).
+// patched worktree dialog (worktrees), claude-new (board_start, new_session), the Board (board), the
+// status hub's PR badges (github) and the sidebar's GitLab inbox (inbox, top level only).
 // mods/patcher installs it from mods/patcher/files/ beside the Settings screen; its settings-projects
 // patch hooks it in. Every setting here is also in REFERENCE in mods/patcher/projects.js: keep both in step.
 // Each change is written at once (no Save step), like the rest of Settings: the reference block at the
@@ -39,7 +39,10 @@ const FLAGS = [
   { group: "new_session", name: "plan", title: "New session: Plan mode",
     about: "Cmd+Shift+N and New worktree start the Claude session in Plan mode.", builtIn: false },
 ];
-const GROUPS = ["worktrees", "board_start", "new_session", "board", "github"];
+// Read by mods/inbox from the top level only, so it's shown on Defaults alone.
+const INBOX = { group: "inbox", name: "enabled", title: "GitLab inbox",
+  about: "The sidebar's list of MRs waiting on you. Off hides it and stops its GitLab calls.", builtIn: false };
+const GROUPS = ["worktrees", "board_start", "new_session", "board", "github", "inbox"];
 const TRACKERS = [[null, "None"], ["vikunja", "Vikunja"], ["linear", "Linear"]];
 // A Linear board's scope: the key it sets in "linear": { … }.
 const KINDS = [["mine", "My issues"], ["cycle", "Team cycle"], ["project", "Project"], ["view", "View"]];
@@ -643,6 +646,7 @@ export class ProjectsSection {
     page.child(div().h(14)).child(this.host.heading(t, "Claude sessions")).children(FLAGS.slice(1).map((f) => this.flag(t, key, scope, f)));
     page.child(div().h(14)).child(this.host.heading(t, "GitHub")).child(this.github(t, key, scope));
     if (key) page.child(div().h(14)).child(this.host.heading(t, "Board")).children(this.board(t, p));
+    if (!key) page.child(div().h(14)).child(this.host.heading(t, "Inbox")).child(this.flag(t, key, scope, INBOX));
     return page;
   }
 }

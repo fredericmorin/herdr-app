@@ -17,6 +17,8 @@ const REFERENCE = `${START}
 //   "new_session": { ... },
 //   "github": { "account": "my-login" },       // the gh account the PR badges use (gh auth status lists them);
 //                                              // default gh's active account. Never falls back to another one
+//   "inbox": { "enabled": true },              // the GitLab inbox in the sidebar (mods/inbox); default off:
+//                                              // its block is hidden and it doesn't ask GitLab (top level only)
 //   "projects": {
 //     "~/code/app": {                          // the repo's main checkout (absolute or ~/)
 //       "worktrees": {                         // New worktree, in this repo

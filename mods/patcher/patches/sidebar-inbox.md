@@ -1,0 +1,39 @@
+# sidebar-inbox
+
+Shows the `inbox` mod (GitLab: what's waiting on you) in `my-main`'s sidebar, under the
+agents list.
+
+Made on top of: `use-patched-copies`. Its hunk has the base's `"mod": "my-agents"` line as
+context (it changes no line of the base).
+
+## What it does
+
+- `layouts/my-main.json`: `sidebar-lists` gets a third block, `inbox`, after `agents`,
+  sized like its siblings (`weight: 1`, `min: 90`). When the sidebar is collapsed to its
+  rail, the mod draws an icon with the unread count instead of the list (it reads the
+  `sidebar` block's width, as `my-spaces` does).
+- Depends on `mods/inbox` (our own mod: `main.js` draws it, `inbox.py` asks GitLab through
+  `glab`). Its `mod.json` stays `"place": "none"`: this block is the only place it shows.
+- It's off unless `"inbox": { "enabled": true }` is at the top of `projects.json` (Settings →
+  Projects → Defaults → Inbox). While off, the mod hides this block by its id (`layout.hide
+  inbox`, which lasts until the app quits, not written to the layout) and doesn't ask GitLab.
+  The block is always in the layout so the mod starts at launch, reads the setting, and
+  shows the block when it's on.
+
+## What it expects from Herdr's original
+
+- `layouts/main.json`: a column with `"id": "sidebar-lists"` whose `children` end with the
+  `agents` block, whose last lines are `"content": {`, `"mod": "agents"` (`"my-agents"` after
+  the base), `}`, then the block's closing `}` and the array's `]`. The inbox block is added
+  after that `}`. If `agents` moves or `sidebar-lists` goes away, put the block after
+  whatever list ends the sidebar. Keep its id `inbox`: `mods/inbox/main.js` (`BLOCK`) hides
+  it by that id.
+
+## How to check it works
+
+1. `grep -n '"inbox"' ~/.config/herdr-app/layouts/my-main.json`: the block is there.
+2. Without an `inbox` key in `projects.json`, the sidebar shows no inbox.
+3. Set `"inbox": { "enabled": true }`: within a second an "Inbox" list shows under the agents
+   (it says "Loading…" until the first fetch ends, then lists GitLab to-dos and replies).
+4. Collapse the sidebar (the brand bar's button): the list turns into an inbox icon.
+5. Remove the key again: the block goes within a second and the Dock badge clears.

@@ -20,6 +20,7 @@
 !/mods/issue-board/
 !/mods/keybind/
 !/mods/status-hub/
+!/mods/inbox/
 mods/**/gpui-kit.d.ts
 mods/**/jsconfig.json
 mods/patcher/.in-place/

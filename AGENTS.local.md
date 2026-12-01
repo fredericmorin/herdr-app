@@ -12,6 +12,12 @@ PR/MR status once and publishes them as shared `status.*` keys (contract:
 `mods/status-hub/README.md`); a new mod reads those instead of running git or gh
 itself.
 
+**Worktree sessions:** `mods/worktree-request/worktree.sh` is the one way to start a Claude
+session in a new worktree space: programs outside the app (skills, scripts) run it, never write
+its request file themselves. All the git work (branch, fetch, base) is there; the
+`worktree-request` mod only opens Herdr's worktree dialog, and runs `worktree.sh --prepare` for
+the Claude New / Claude Fork dialogs.
+
 **Dialogs:** our dialogs (`claude-new`, `claude-fork`, `issue-board`'s edit dialog, the
 `patcher` window) share their look and keyboard through `dialog.js`, the same file in each
 of those mods (a mod can't import another mod's files, symlinks included). A new dialog

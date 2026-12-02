@@ -19,14 +19,17 @@
 // The branch is required for a worktree; `claude -p` suggests one from the prompt while it's
 // typed (<user>_<words_with_underscores>, user from `whoami`), until the branch is edited by hand.
 // Props { branch } fill it instead, as if typed (the Board's Linear Start: the issue's own branch name).
+// The skills column on the right (./skills.js) adds "/<skill> " to the message when one is clicked.
 // Keys as in every dialog of ours (./dialog.js): Cmd+Enter starts from anywhere, Enter too outside the
-// multi-line message, Tab moves, Space flips a box, ←/→ pick a model or effort, Esc cancels.
+// multi-line message and the skills search (there it adds the first match), Tab moves, Space flips a box,
+// ←/→ pick a model or effort, Esc cancels.
 // Claude starts through ./claude.sh, which gives it the repo's Claude config dir (projects.json's
 // board.claudeConfig) as CLAUDE_CONFIG_DIR; the branch naming uses the same dir (./config-dir.mjs).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, run, focused, props, closeOverlay, theme, exec, home, checking, setShared, spaces, appHome, readTextFile } from "herdr";
 import { Dialog } from "./dialog.js";
+import { Skills } from "./skills.js";
 
 // How long typing pauses before the prompt is sent for a branch name.
 const DEBOUNCE = 700;
@@ -136,10 +139,12 @@ export default class ClaudeNew extends View {
       try { this.user = (await exec("whoami", [])).stdout.trim(); } catch {}
     });
     this.dialog = new Dialog(cx, { submit: (cx) => this.submit(cx) });
-    this.input = TextareaState.new({ placeholder: "First message (optional)", rows: 4 });
-    this.input.set_auto_grow(4, 14);
+    this.input = TextareaState.new({ placeholder: "First message (optional)", rows: 16 });
+    this.input.set_auto_grow(16, 24);
     this.dialog.text("message", this.input, { multiline: true });
     this.input.on("change", (_e, cx) => this.promptChanged(cx));
+    this.skills = new Skills(cx, this.dialog, "message", { changed: (cx) => this.promptChanged(cx) });
+    if (!checking()) this.skills.load(this.target?.cwd, this.on, cx);
     this.branch = InputState.new({ placeholder: "Branch (required, suggested from the message)" });
     this.dialog.text("branch", this.branch);
     this.branch.on("change", (_e, cx) => {
@@ -256,15 +261,17 @@ export default class ClaudeNew extends View {
         ? `A new worktree of ${this.target?.cwd ?? "the focused terminal's repo"}, from origin's default branch`
         : `A new tab in this space, in ${this.target?.cwd ?? "the focused terminal's folder"}`))
       .when(Boolean(this.settingsError), (el) => el.child(div().pb(10).text_size(11).text_color(t.blocked).child(this.settingsError)))
-      .child(v_flex().gap(8)
-        .child(d.field(t, "message"))
-        .child(h_flex().gap(12)
-          .child(d.checkbox(t, "worktree", this.worktree, "New worktree", () => this.toggleWorktree()))
-          .child(d.checkbox(t, "plan", this.plan, "Plan mode", () => this.togglePlan())))
-        .child(v_flex().gap(4)
-          .child(d.choice(t, "model", "Model", this.models, this.model, (v) => { this.model = v; }))
-          .child(d.choice(t, "effort", "Effort", this.efforts, this.effort, (v) => { this.effort = v; })))
-        .when(this.worktree, (el) => el.child(d.field(t, "branch", Boolean(this.error)))))
+      .child(div().flex().items_stretch().gap(16)
+        .child(v_flex().flex_1().min_w(0).gap(8)
+          .child(d.field(t, "message"))
+          .child(h_flex().gap(12)
+            .child(d.checkbox(t, "worktree", this.worktree, "New worktree", () => this.toggleWorktree()))
+            .child(d.checkbox(t, "plan", this.plan, "Plan mode", () => this.togglePlan())))
+          .child(v_flex().gap(4)
+            .child(d.choice(t, "model", "Model", this.models, this.model, (v) => { this.model = v; }))
+            .child(d.choice(t, "effort", "Effort", this.efforts, this.effort, (v) => { this.effort = v; })))
+          .when(this.worktree, (el) => el.child(d.field(t, "branch", Boolean(this.error)))))
+        .child(this.skills.render(t)))
       .child(d.note(t, note?.[0], note?.[1]))
       .child(d.footer(t, "Start", this.pending && "Waiting for branch…"));
   }

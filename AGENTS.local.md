@@ -22,4 +22,5 @@ the Claude New / Claude Fork dialogs.
 `patcher` window) share their look and keyboard through `dialog.js`, the same file in each
 of those mods (a mod can't import another mod's files, symlinks included). A new dialog
 uses it too. Change `mods/claude-new/dialog.js`, then copy it over the others (the command
-is at its top).
+is at its top). The dialogs where a prompt is written (`claude-new`, `issue-board`'s edit
+dialog) also share `skills.js` the same way: the skills column beside the prompt.

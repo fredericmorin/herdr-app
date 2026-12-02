@@ -1,16 +1,21 @@
 // The board's edit dialog: a new item in a column (the "+"), or an item's title and description (Edit).
-// The board opens issue-board again with props { edit: { key, tracker, noun, column: {id, title},
+// The board opens issue-board again with props { edit: { key, repo, tracker, noun, column: {id, title},
 // task: {id, ref, title, description, labels: [{id, title}], model, effort} | null, settings } }.
 // The status hub reads and saves it (./requests.js: task.read, task.save; answers in shared
 // `status.replies[id]`) and refreshes the board after a save. Descriptions are Markdown. A tracker with
 // settings ({ models, efforts }: Vikunja) adds Model and Effort rows: the task's model/ and effort/ labels,
 // which the board's Start hands to claude-new. On an error the dialog stays open with what was typed.
+// The skills column on the right (./skills.js, the skills of the repo: the board's main checkout) adds
+// "/<skill> " to the description when one is clicked.
 // Keys as in every dialog of ours (./dialog.js): Cmd+Enter saves from anywhere, Enter too outside the
-// description, Tab moves, ←/→ pick a model or effort, Esc cancels.
+// description and the skills search (there it adds the first match), Tab moves, ←/→ pick a model or
+// effort, Esc cancels.
+import { div } from "gpui-kit";
 import { v_flex, InputState, TextareaState } from "gpui-base";
 import { props, closeOverlay, theme, checking, shared } from "herdr";
 import { request } from "./requests.js";
 import { Dialog } from "./dialog.js";
+import { Skills } from "./skills.js";
 
 const withOwn = (list, value) => (!value || list.includes(value) ? list : [...list, value]);
 
@@ -41,6 +46,8 @@ export class EditDialog {
     const changed = (_e, cx) => { this.error = ""; cx.notify(); };
     this.title.on("change", changed);
     this.description.on("change", changed);
+    this.skills = new Skills(cx, this.dialog, "description");
+    if (!checking()) this.skills.load(edit.repo, null, cx);
     this.dialog.start("title", cx);
     if (edit.task && !checking()) this.reading = request("task.read", { key: edit.key, id: edit.task.id });
   }
@@ -122,12 +129,14 @@ export class EditDialog {
     return d.frame(t, "issue-board-edit")
       .child(d.header(t, `${this.taskId ? "Edit" : "New"} ${noun}`))
       .child(d.detail(t, this.taskId ? `Editing ${task?.ref ?? `${noun} ${this.taskId}`}` : `New ${noun} in ${column?.title ?? "this column"}`))
-      .child(v_flex().gap(8)
-        .child(d.field(t, "title"))
-        .child(d.field(t, "description"))
-        .when(Boolean(settings), (el) => el.child(v_flex().gap(4)
-          .child(d.choice(t, "model", "Model", withOwn(settings.models, this.model), this.model, (v) => { this.model = v; this.error = ""; }))
-          .child(d.choice(t, "effort", "Effort", withOwn(settings.efforts, this.effort), this.effort, (v) => { this.effort = v; this.error = ""; })))))
+      .child(div().flex().items_stretch().gap(16)
+        .child(v_flex().flex_1().min_w(0).gap(8)
+          .child(d.field(t, "title"))
+          .child(d.field(t, "description"))
+          .when(Boolean(settings), (el) => el.child(v_flex().gap(4)
+            .child(d.choice(t, "model", "Model", withOwn(settings.models, this.model), this.model, (v) => { this.model = v; this.error = ""; }))
+            .child(d.choice(t, "effort", "Effort", withOwn(settings.efforts, this.effort), this.effort, (v) => { this.effort = v; this.error = ""; })))))
+        .child(this.skills.render(t)))
       .child(d.note(t, this.error))
       .child(d.footer(t, "Save", this.saving && "Saving…"));
   }

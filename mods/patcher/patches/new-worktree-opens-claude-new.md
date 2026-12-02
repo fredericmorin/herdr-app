@@ -11,11 +11,11 @@ line as context). The patch has one line of context (`diff -U1`).
 ## What it does
 
 - `my-menu`, `choose()`: an item `["…", "worktree", { space, action: "new" }]` (New worktree)
-  opens `claude-new` as a 560px dialog with `{ space, folder }`, `folder` being the space's
+  opens `claude-new` as a 780px dialog with `{ space, folder }`, `folder` being the space's
   place (its first terminal's live folder), instead of `my-worktree`. Done in `choose()`, not
   on the item, because `open-all-worktrees` changes the item's line.
 - `my-new-menu`, `row()`: the row with id `"worktree"` (New worktree…) gets an action that
-  opens `claude-new` as a 560px dialog with `{ space, folder }`: the shown space and the
+  opens `claude-new` as a 780px dialog with `{ space, folder }`: the shown space and the
   focused pane's folder, the same target the original passed to the worktree dialog. Done
   in `row()`, not on the row's line, because `open-all-worktrees` changes the lines around it.
 - Depends on `mods/claude-new` reading `props().space` / `props().folder` as its target.

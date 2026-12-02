@@ -42,12 +42,14 @@ export class Dialog {
   }
 
   // A text field (InputState, or TextareaState with multiline), drawn with field(t, name).
-  text(name, state, { multiline = false } = {}) {
-    this.fields[name] = { state, multiline };
+  // enter(cx): for a one-line field, what Enter does there in place of submitting (the skills search).
+  // Enter can reach both the field's submit and key() below, so enter must be harmless when run twice.
+  text(name, state, { multiline = false, enter } = {}) {
+    this.fields[name] = { state, multiline, enter };
     state.on("focus", (_e, cx) => { this.at = name; cx.notify(); });
     state.on("blur", (_e, cx) => { if (this.at === name) { this.at = null; cx.notify(); } });
     // Enter in a one-line field; a textarea's Enter adds a line, and Cmd+Enter is the mod_dialog_submit binding.
-    if (!multiline) state.on("submit", (_e, cx) => this.submit(cx));
+    if (!multiline) state.on("submit", (_e, cx) => (enter ?? this.submit)(cx));
   }
 
   // Gives name the keyboard (null: the dialog itself), and again a moment later in case opening the
@@ -73,8 +75,9 @@ export class Dialog {
   }
 
   key(e, cx) {
+    const field = this.fields[this.at];
     if (e.key === "escape") this.cancel(cx);
-    else if (e.keystroke === "enter" && !this.fields[this.at]?.multiline) this.submit(cx);
+    else if (e.keystroke === "enter" && !field?.multiline) (field?.enter ?? this.submit)(cx);
     else if (this.keys[this.at]?.(e)) cx.notify();
     else return;
     cx.stop_propagation();

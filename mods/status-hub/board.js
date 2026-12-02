@@ -195,7 +195,7 @@ export class BoardHub {
         this.fail(at.tracker, e, "read it");
         return;
       }
-      openOverlay({ mod: "claude-new", kind: "dialog", width: 560, props: { ...p, started: STARTED } });
+      openOverlay({ mod: "claude-new", kind: "dialog", width: 780, props: { ...p, started: STARTED } });
     });
   }
 

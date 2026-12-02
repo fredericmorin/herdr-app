@@ -101,7 +101,7 @@ function fixCi(review) {
     ...(checks ? ["", "Failed checks:", checks] : []), "",
     "Read the failed jobs' logs (gh or glab), find the cause and fix it on this branch."].join("\n");
   showTerminals();
-  openOverlay({ mod: "claude-new", kind: "dialog", width: 560,
+  openOverlay({ mod: "claude-new", kind: "dialog", width: 780,
     props: { space: review.space, folder: review.folder, worktree: false, plan: false, message } });
 }
 
@@ -189,8 +189,8 @@ class Board {
     if (!b.key) return;
     const task = item && { id: item.id, ref: item.ref, title: item.title, description: item.description,
       labels: item.labels.map(l => ({ id: l.id, title: l.title })), model: item.model ?? "", effort: item.effort ?? "" };
-    openOverlay({ mod: "issue-board", kind: "dialog", width: 520, props: { edit: {
-      key: b.key, tracker: b.tracker.name, noun: b.tracker.noun, column: { id: column.id, title: column.title }, task,
+    openOverlay({ mod: "issue-board", kind: "dialog", width: 740, props: { edit: {
+      key: b.key, repo: b.repo, tracker: b.tracker.name, noun: b.tracker.noun, column: { id: column.id, title: column.title }, task,
       settings: b.tracker.settings } } });
   }
 

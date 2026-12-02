@@ -19,6 +19,8 @@ const REFERENCE = `${START}
 //                                              // default gh's active account. Never falls back to another one
 //   "inbox": { "enabled": true },              // the GitLab inbox in the sidebar (mods/inbox); default off:
 //                                              // its block is hidden and it doesn't ask GitLab (top level only)
+//                                              // "linear": true adds your unread Linear assignments, mentions,
+//                                              // comments and unblocked issues (signed in from the Board); default off
 //   "projects": {
 //     "~/code/app": {                          // the repo's main checkout (absolute or ~/)
 //       "worktrees": {                         // New worktree, in this repo

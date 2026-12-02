@@ -15,7 +15,9 @@ context (it changes no line of the base).
   rail, the mod draws an icon with the unread count instead of the list (it reads the
   `sidebar` block's width, as `my-spaces` does).
 - Depends on `mods/inbox` (our own mod: `main.js` draws it, `inbox.py` asks GitLab through
-  `glab`). Its `mod.json` stays `"place": "none"`: this block is the only place it shows.
+  `glab`, and Linear through the Board's `linear-mcp.mjs` when `"linear": true` is in the
+  same `inbox` object). Its `mod.json` stays `"place": "none"`: this block is the only place
+  it shows.
 - It's off unless `"inbox": { "enabled": true }` is at the top of `projects.json` (Settings →
   Projects → Defaults → Inbox). While off, the mod hides this block by its id (`layout.hide
   inbox`, which lasts until the app quits, not written to the layout) and doesn't ask GitLab.

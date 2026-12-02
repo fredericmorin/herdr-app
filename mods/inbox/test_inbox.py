@@ -178,5 +178,73 @@ class BuildItemsTest(unittest.TestCase):
         self.assertEqual(items["c1"]["ref"], "abc12345")
 
 
+ISSUE = "https://linear.app/acme/issue/DE-683/slow-endpoint"
+PROJECT = "https://linear.app/acme/project/eu-ingestion-d3d98a391903"
+NOW = datetime(2026, 11, 21, 0, 0, tzinfo=timezone.utc)
+
+
+def notification(nid, url, kind, category, at, subtitle="", snoozed=None, archived=None):
+    return {
+        "id": nid,
+        "type": kind,
+        "category": category,
+        "title": "Slow endpoint",
+        "subtitle": subtitle,
+        "url": url,
+        "createdAt": at,
+        "readAt": None,
+        "archivedAt": archived,
+        "snoozedUntilAt": snoozed,
+    }
+
+
+class LinearItemsTest(unittest.TestCase):
+    def test_direct_notifications_grouped_by_page(self):
+        items = inbox.linear_items(
+            [
+                notification("n1", f"{ISSUE}#comment-1", "issueNewComment", "commentsAndReplies", T1, "Ana commented: hi"),
+                notification("n2", ISSUE, "issueAssignedToYou", "assignments", T3, "Assigned by Ana"),
+                notification("n3", f"{ISSUE}#comment-2", "issueCommentMention", "mentions", T2, "Bo mentioned you"),
+                notification("n4", "https://linear.app/acme/issue/PLA-617/keda", "issueUnblocked", "statusChanges", T1),
+                notification("n5", "https://linear.app/acme/issue/DE-680/done", "issueStatusChanged", "statusChanges", T1),
+                notification("n6", f"{PROJECT}/activity#project-update-1", "projectUpdateCreated", "postsAndUpdates", T1),
+                notification("n7", f"{PROJECT}/overview#comment-3", "projectUpdateCommentMention", "mentions", T1),
+            ],
+            NOW,
+        )
+        by_ref = {i["ref"]: i for i in items}
+        self.assertEqual(sorted(by_ref), ["DE-683", "PLA-617", "project"])
+        self.assertEqual(
+            by_ref["DE-683"],
+            {
+                "source": "linear",
+                "url": ISSUE,
+                "ref": "DE-683",
+                "project": "Linear",
+                "title": "Slow endpoint",
+                "draft": False,
+                "todos": [
+                    {"id": "n2", "action": "issueAssignedToYou", "at": T3, "note": "Assigned by Ana"},
+                    {"id": "n3", "action": "issueCommentMention", "at": T2, "note": "Bo mentioned you"},
+                    {"id": "n1", "action": "issueNewComment", "at": T1, "note": "Ana commented: hi"},
+                ],
+                "events": [],
+                "open_threads": 0,
+            },
+        )
+        self.assertEqual(by_ref["project"]["url"], f"{PROJECT}/overview")
+
+    def test_snoozed_and_archived_are_left_out(self):
+        items = inbox.linear_items(
+            [
+                notification("n1", ISSUE, "issueNewComment", "commentsAndReplies", T1, snoozed="2026-11-22T00:00:00Z"),
+                notification("n2", ISSUE, "issueNewComment", "commentsAndReplies", T2, archived=T3),
+                notification("n3", ISSUE, "issueNewComment", "commentsAndReplies", T3, snoozed="2026-11-20T00:00:00Z"),
+            ],
+            NOW,
+        )
+        self.assertEqual([[t["id"] for t in i["todos"]] for i in items], [["n3"]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,9 +5,16 @@ import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, 
 // Its block in my-main's sidebar (mods/patcher/patches/sidebar-inbox.patch): hidden while turned off.
 const BLOCK = "inbox";
 const REFRESH_MS = 120000;
-// The first fetch reads every recent MR's discussions; later ones only the MRs that changed.
-const FETCH_TIMEOUT_MS = 300000;
-const DATA_KEY = "inbox.data";
+// Where rows come from: inbox.py's command for each, the key its last result is kept under, how
+// long a fetch may take, and the glyph (in the brand's color) that marks its rows. GitLab's first
+// fetch reads every recent MR's discussions; later ones only the MRs that changed. Linear is on only
+// with projects.json's "inbox": { "linear": true }.
+const SOURCES = {
+  gitlab: { name: "GitLab", args: [], done: "done", key: "inbox.data", timeout: 300000,
+    icon: "mods/inbox/gitlab.svg", color: "#fc6d26" },
+  linear: { name: "Linear", args: ["linear"], done: "linear-read", key: "inbox.linear", timeout: 60000,
+    icon: "mods/inbox/linear.svg", color: "#5e6ad2" },
+};
 const READ_KEY = "inbox.read";
 const OLDER_KEY = "inbox.older-open";
 const DRAFTS_KEY = "inbox.drafts-open";
@@ -41,6 +48,8 @@ const lastAt = (item) => Math.max(0, ...activity(item).map((a) => a.at));
 
 // Unread rows that count: drafts never do (no badge, header count or toast) until marked ready.
 const counted = (item) => item.unread && !item.draft;
+
+const sourceOf = (item) => item.source ?? "gitlab";
 
 function find(node, id) {
   if (!node) return null;
@@ -92,14 +101,16 @@ function parse(result) {
 
 export default class Inbox extends View {
   init(_props, cx) {
-    this.data = load(DATA_KEY, null);
+    // Per source (SOURCES): its last result, its last error, whether a fetch is running.
+    this.data = { gitlab: load(SOURCES.gitlab.key, null), linear: load(SOURCES.linear.key, null) };
+    this.errors = {};
+    this.loading = {};
+    this.linearOn = false;
     // Read state: `seen[url]` is the newest activity you've seen there; anything before
     // `baseline` (the first run) counts as seen. `done[url]`: the row is hidden until
     // something newer happens there.
     this.read = load(READ_KEY, { baseline: Date.now(), seen: {}, done: {} });
     this.read.done ??= {};
-    this.error = null;
-    this.loading = false;
     this.latest = null;
     this.badge = undefined;
     this.hovered = null;
@@ -141,26 +152,33 @@ export default class Inbox extends View {
     });
   }
 
-  // projects.json's top-level "inbox": { "enabled": true } turns it on; off by default.
-  // A file that doesn't parse keeps the last setting.
+  // projects.json's top-level "inbox": { "enabled": true } turns it on and "linear": true adds
+  // Linear; both off by default. A file that doesn't parse keeps the last settings.
   async setting() {
     try {
       const raw = await readTextFile(`${appHome()}/projects.json`);
-      if (raw === null) return false;
-      return JSON.parse(uncomment(raw))?.inbox?.enabled === true;
+      if (raw === null) return { enabled: false, linear: false };
+      const inbox = JSON.parse(uncomment(raw))?.inbox;
+      return { enabled: inbox?.enabled === true, linear: inbox?.linear === true };
     } catch {
-      return this.enabled ?? false;
+      return { enabled: this.enabled ?? false, linear: this.linearOn };
     }
   }
 
-  // Off: its block hidden, no GitLab calls, no badge or toasts. On: shown and fetched at once.
-  apply(enabled, cx) {
-    if (enabled === this.enabled) return;
+  // Off: its block hidden, no GitLab or Linear calls, no badge or toasts. On: shown and fetched at once.
+  apply({ enabled, linear }, cx) {
+    if (enabled === this.enabled && linear === this.linearOn) return;
+    if (enabled !== this.enabled) run(enabled ? "layout.show" : "layout.hide", { id: BLOCK });
     this.enabled = enabled;
-    run(enabled ? "layout.show" : "layout.hide", { id: BLOCK });
+    this.linearOn = linear;
     this.syncBadge();
     if (enabled) this.refresh(cx);
     cx.notify();
+  }
+
+  // The sources asked and listed: GitLab whenever the inbox is on, Linear too when it's turned on.
+  sources() {
+    return this.linearOn ? ["gitlab", "linear"] : ["gitlab"];
   }
 
   // Another copy of this mod may have marked things read: always start from what's stored.
@@ -177,13 +195,20 @@ export default class Inbox extends View {
   // The rows to show, unread first, then newest.
   items() {
     const waiting = (i) => (i.todos.length > 0 || i.open_threads > 0) && !(this.read.done[i.url] >= i.last);
-    return (this.data?.items ?? [])
+    return this.sources()
+      .flatMap((source) => this.data[source]?.items ?? [])
       .map((item) => ({ ...item, unread: this.fresh(item).length > 0, last: lastAt(item) }))
       .filter((i) => i.unread || waiting(i))
       .sort((a, b) => b.unread - a.unread || b.last - a.last);
   }
 
   summary(item) {
+    // Linear words each notification already ("Ana commented: …", "Assigned by Ana"): the newest one.
+    if (sourceOf(item) === "linear") {
+      if (item.todos.length === 0) return "";
+      const more = item.todos.length - 1;
+      return more ? `${item.todos[0].note} (+${more})` : item.todos[0].note;
+    }
     const fresh = this.fresh(item);
     const parts = [];
     if (fresh.length > 0) {
@@ -199,32 +224,38 @@ export default class Inbox extends View {
   }
 
   refresh(cx) {
-    if (this.loading || !this.script || !this.enabled) return;
-    this.loading = true;
+    for (const source of this.sources()) this.fetch(source, cx);
+  }
+
+  // Each source fetches on its own: a slow or failing one doesn't hold up or wipe the other's rows.
+  fetch(source, cx) {
+    if (this.loading[source] || !this.script || !this.enabled) return;
+    const { args, key, timeout } = SOURCES[source];
+    this.loading[source] = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const out = parse(await exec("python3", ["-B", this.script], { timeout: FETCH_TIMEOUT_MS }));
+        const out = parse(await exec("python3", ["-B", this.script, ...args], { timeout }));
         if (out.error) throw new Error(out.error);
         this.reload();
-        if (this.enabled) this.announce(out);
-        this.data = out;
+        if (this.enabled && this.sources().includes(source)) this.announce(source, out);
+        this.data[source] = out;
         this.forget();
-        this.error = null;
-        save(DATA_KEY, out);
+        this.errors[source] = null;
+        save(key, out);
         save(READ_KEY, this.read);
       } catch (e) {
-        this.error = String(e?.message ?? e).split("\n")[0];
+        this.errors[source] = String(e?.message ?? e).split("\n")[0];
       }
-      this.loading = false;
+      this.loading[source] = false;
       this.syncBadge();
       cx.notify();
     });
   }
 
-  // Toasts for rows that just turned unread. The first fetch only sets the scene.
-  announce(next) {
-    if (!this.data) return;
+  // Toasts for rows that just turned unread. A source's first fetch only sets the scene.
+  announce(source, next) {
+    if (!this.data[source]) return;
     const before = new Set(this.items().filter(counted).map((i) => i.url));
     const fresh = next.items
       .filter((i) => !i.draft && this.fresh(i).length > 0 && !before.has(i.url))
@@ -243,7 +274,7 @@ export default class Inbox extends View {
 
   // Drops read and done marks for rows long gone, so the maps don't grow forever.
   forget() {
-    const present = new Set(this.data.items.map((i) => i.url));
+    const present = new Set(Object.values(this.data).flatMap((d) => d?.items ?? []).map((i) => i.url));
     for (const marks of [this.read.seen, this.read.done]) {
       for (const [url, at] of Object.entries(marks)) {
         if (!present.has(url) && Date.now() - at > FORGET_MS) delete marks[url];
@@ -265,7 +296,8 @@ export default class Inbox extends View {
     this.markSeen([item], cx);
   }
 
-  // Read, hidden until something new happens there, and its to-dos done on GitLab.
+  // Read, hidden until something new happens there, and its to-dos done on GitLab (its
+  // notifications read on Linear).
   async markDone(item, cx) {
     this.markSeen([item], cx);
     this.read.done[item.url] = this.read.seen[item.url];
@@ -273,20 +305,23 @@ export default class Inbox extends View {
     cx.notify();
     const ids = item.todos.map((t) => String(t.id));
     if (ids.length === 0) return;
-    const stored = this.data.items.find((i) => i.url === item.url);
+    const source = sourceOf(item);
+    const { done, key } = SOURCES[source];
+    const data = this.data[source];
+    const stored = data?.items.find((i) => i.url === item.url);
     if (stored) stored.todos = [];
-    save(DATA_KEY, this.data);
+    save(key, data);
     cx.notify();
     try {
-      const out = parse(await exec("python3", ["-B", this.script, "done", ...ids], { timeout: 30000 }));
+      const out = parse(await exec("python3", ["-B", this.script, done, ...ids], { timeout: 30000 }));
       if (out.error) throw new Error(out.error);
     } catch (e) {
       if (stored) stored.todos = item.todos;
-      save(DATA_KEY, this.data);
+      save(key, data);
       this.reload();
       delete this.read.done[item.url];
       save(READ_KEY, this.read);
-      this.error = String(e?.message ?? e).split("\n")[0];
+      this.errors[source] = String(e?.message ?? e).split("\n")[0];
       cx.notify();
     }
   }
@@ -301,6 +336,7 @@ export default class Inbox extends View {
 
   row(t, item) {
     const strong = item.unread;
+    const { icon, color } = SOURCES[sourceOf(item)];
     return v_flex()
       .id(`inbox-${item.url}`)
       .px(8)
@@ -327,6 +363,7 @@ export default class Inbox extends View {
               .when(strong, (el) => el.bg(t.accent))
               .when(!strong, (el) => el.border(1).border_color(t.dim)),
           )
+          .child(svg(icon).size(12).flex_none().text_color(color))
           .child(div().flex_none().text_size(11.5).text_color(strong ? t.muted : t.dim).child(item.ref))
           .child(
             div()
@@ -363,7 +400,7 @@ export default class Inbox extends View {
       .rounded(4)
       .text_color(t.dim)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .tooltip(item.todos.length > 0 ? "Done (also on GitLab)" : "Done")
+      .tooltip(item.todos.length === 0 ? "Done" : sourceOf(item) === "linear" ? "Done (also read on Linear)" : "Done (also on GitLab)")
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -490,8 +527,10 @@ export default class Inbox extends View {
     const collapsed = narrow();
     const hideList = this.syncSection(collapsed);
     if (collapsed) return this.rail(t, items, count);
-    const empty = this.data && items.length === 0 && !this.error;
-    const fetchedAt = this.data?.fetched_at ? Date.parse(this.data.fetched_at) : 0;
+    const errors = this.sources().filter((s) => this.errors[s]);
+    const gitlab = this.data.gitlab;
+    const empty = gitlab && items.length === 0 && errors.length === 0;
+    const fetchedAt = gitlab?.fetched_at ? Date.parse(gitlab.fetched_at) : 0;
     return v_flex()
       .size_full()
       .min_h(0)
@@ -527,28 +566,30 @@ export default class Inbox extends View {
               .tooltip(fetchedAt ? `Refreshed ${age(fetchedAt)} ago · right-click header: mark all read` : "Refresh")
               .on_click((_e, cx) => this.refresh(cx))
               .child(
-                this.loading
+                Object.values(this.loading).some(Boolean)
                   ? svg("mods/workspace-chrome/spinner.svg").size(13).spin(900)
                   : svg("mods/inbox/refresh.svg").size(13),
               ),
           ),
       )
-      .when(Boolean(this.error) && !hideList, (el) =>
-        el.child(
-          div()
-            .id("inbox-error")
-            .px(16)
-            .pb(4)
-            .text_size(11)
-            .text_color(t.blocked)
-            .truncate()
-            .tooltip(this.error)
-            .on_click((_e, cx) => this.refresh(cx))
-            .child(`GitLab: ${this.error}`),
+      .when(errors.length > 0 && !hideList, (el) =>
+        el.children(
+          errors.map((s) =>
+            div()
+              .id(`inbox-error-${s}`)
+              .px(16)
+              .pb(4)
+              .text_size(11)
+              .text_color(t.blocked)
+              .truncate()
+              .tooltip(this.errors[s])
+              .on_click((_e, cx) => this.refresh(cx))
+              .child(`${SOURCES[s].name}: ${this.errors[s]}`),
+          ),
         ),
       )
       .when(empty && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing waiting on you.")))
-      .when(!this.data && !this.error && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
+      .when(!gitlab && !this.errors.gitlab && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
       .when(!hideList, (el) =>
         el.child(
           v_flex()

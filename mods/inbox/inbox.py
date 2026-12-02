@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""GitLab inbox for Herdr.
+"""GitLab and Linear inbox for Herdr.
 
-Two sources, one row per merge request (or other to-do target):
+GitLab, one row per merge request (or other to-do target), from two sources:
 - GitLab's pending to-dos: review requests, mentions, reviews, failed pipelines, conflicts.
 - What GitLab makes no to-do for: replies in threads you spoke in, comments and approvals
   on your MRs, and unresolved threads waiting on you, from the discussions of every MR you
@@ -9,10 +9,16 @@ Two sources, one row per merge request (or other to-do target):
 
 Each item says whether its MR is a draft (`draft`); the mod groups those apart.
 
+Linear, one row per issue (or project, document): your unread notifications that are aimed
+at you (assignments, mentions, comments and replies, unblocked issues), through the Board's
+MCP helper (signed in from the Board). Each notification is one of the row's `todos`.
+
 It prints facts only; what is read is the mod's business (main.js).
 
-    inbox.py [fetch]     JSON {me, fetched_at, items}, or {error}
-    inbox.py done ID...  marks those to-dos done on GitLab
+    inbox.py [fetch]            GitLab: JSON {me, fetched_at, items}, or {error}
+    inbox.py done ID...         marks those to-dos done on GitLab
+    inbox.py linear             Linear: JSON {fetched_at, items}, or {error}
+    inbox.py linear-read ID...  marks those notifications read on Linear
 """
 import functools
 import json
@@ -20,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -32,6 +39,11 @@ CACHE_FILE = Path.home() / ".cache/herdr-inbox/notes.json"
 CACHE_VERSION = 2
 WINDOW_DAYS = 14
 BOTS = re.compile(r"^(dev-agent-flare|service_account_.+|(group|project)_\d+_bot_.+)$")
+LINEAR_MCP = Path(__file__).resolve().parent.parent / "status-hub/board/linear-mcp.mjs"
+# The Linear notifications that get a row: the ones aimed at you, not status changes or updates.
+LINEAR_CATEGORIES = {"mentions", "commentsAndReplies"}
+LINEAR_TYPES = {"issueAssignedToYou", "issueUnblocked"}
+LINEAR_PAGES = 4
 
 
 def now():
@@ -272,6 +284,91 @@ def done(ids):
         glab(f"todos/{int(todo_id)}/mark_as_done", "--method", "POST")
 
 
+def linear(command, *args):
+    """One run of the Board's Linear helper: its JSON reply, or a RuntimeError."""
+    result = subprocess.run(
+        ["node", str(LINEAR_MCP), command, *args], capture_output=True, text=True
+    )
+    try:
+        out = json.loads(result.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        raise RuntimeError(
+            result.stderr.strip() or result.stdout.strip() or f"node exited {result.returncode}"
+        )
+    if not out.get("ok"):
+        if out.get("status") == 0:
+            raise RuntimeError("not signed in: sign in to Linear from the Board")
+        raise RuntimeError(out.get("error") or "the Linear helper failed")
+    return out
+
+
+def linear_items(notifications, now):
+    """One item per Linear issue (or project, document) from the notifications worth a row."""
+    items = {}
+    for n in notifications:
+        if n.get("archivedAt"):
+            continue
+        if n.get("snoozedUntilAt") and parse_time(n["snoozedUntilAt"]) > now:
+            continue
+        if n.get("category") not in LINEAR_CATEGORIES and n.get("type") not in LINEAR_TYPES:
+            continue
+        # A comment's notification links to it (`#comment-…`); group by the issue itself.
+        url = n["url"].split("#", 1)[0]
+        item = items.get(url)
+        if item is None:
+            issue = re.search(r"/issue/([A-Z][A-Z0-9]*-\d+)", url)
+            page = re.match(r"https://linear\.app/[^/]+/([^/]+)", url)
+            item = {
+                "source": "linear",
+                "url": url,
+                "ref": issue[1] if issue else (page[1] if page else n.get("type", "")),
+                "project": "Linear",
+                "title": n.get("title") or "",
+                "draft": False,
+                "todos": [],
+                "events": [],
+                "open_threads": 0,
+            }
+            items[url] = item
+        item["todos"].append(
+            {
+                "id": n["id"],
+                "action": n.get("type", ""),
+                "at": n["createdAt"],
+                "note": n.get("subtitle") or "",
+            }
+        )
+    for item in items.values():
+        item["todos"].sort(key=lambda t: parse_time(t["at"]), reverse=True)
+    return list(items.values())
+
+
+def fetch_linear():
+    notifications = []
+    args = {"unreadOnly": True, "limit": 250}
+    for _ in range(LINEAR_PAGES):
+        page = linear("call", "get_notifications", json.dumps(args))["value"]
+        notifications += page.get("notifications") or []
+        if not page.get("hasNextPage") or not page.get("cursor"):
+            break
+        args["cursor"] = page["cursor"]
+    return {
+        "fetched_at": now(),
+        "items": linear_items(notifications, datetime.now(timezone.utc)),
+    }
+
+
+def linear_read(ids):
+    calls = [{"tool": "mark_notification", "args": {"id": i, "read": True}} for i in ids]
+    # Through a file the helper reads and deletes: endpoint security kills `node` given an
+    # argument over ~1 KB.
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as file:
+        json.dump(calls, file)
+    for result in linear("batch", f"@{file.name}")["results"]:
+        if not result.get("ok"):
+            raise RuntimeError(result.get("error") or "Linear refused to mark it read")
+
+
 def main():
     command, *args = sys.argv[1:] or ["fetch"]
     try:
@@ -280,8 +377,15 @@ def main():
         elif command == "done":
             done(args)
             print("{}")
+        elif command == "linear":
+            print(json.dumps(fetch_linear()))
+        elif command == "linear-read":
+            linear_read(args)
+            print("{}")
         else:
-            sys.exit(f"usage: {sys.argv[0]} [fetch | done ID...]")
+            sys.exit(
+                f"usage: {sys.argv[0]} [fetch | done ID... | linear | linear-read ID...]"
+            )
     except Exception as error:
         print(json.dumps({"error": str(error)}))
         sys.exit(1)

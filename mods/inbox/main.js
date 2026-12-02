@@ -10,6 +10,7 @@ const FETCH_TIMEOUT_MS = 300000;
 const DATA_KEY = "inbox.data";
 const READ_KEY = "inbox.read";
 const OLDER_KEY = "inbox.older-open";
+const DRAFTS_KEY = "inbox.drafts-open";
 const FOLDED_KEY = "inbox.folded";
 const OLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const FORGET_MS = 15 * 24 * 60 * 60 * 1000;
@@ -37,6 +38,9 @@ const activity = (item) => [
 ];
 
 const lastAt = (item) => Math.max(0, ...activity(item).map((a) => a.at));
+
+// Unread rows that count: drafts never do (no badge, header count or toast) until marked ready.
+const counted = (item) => item.unread && !item.draft;
 
 function find(node, id) {
   if (!node) return null;
@@ -99,7 +103,7 @@ export default class Inbox extends View {
     this.latest = null;
     this.badge = undefined;
     this.hovered = null;
-    this.olderOpen = load(OLDER_KEY, false);
+    this.groupsOpen = { [OLDER_KEY]: load(OLDER_KEY, false), [DRAFTS_KEY]: load(DRAFTS_KEY, false) };
     this.sectionFolded = load(FOLDED_KEY, false) === true;
     // Unknown until projects.json is read: nothing is shown, fetched or badged before that.
     this.enabled = undefined;
@@ -128,7 +132,7 @@ export default class Inbox extends View {
         if (!this.enabled) continue;
         if (command === "open") {
           const items = this.items();
-          const item = items.find((i) => i.url === this.latest) ?? items.find((i) => i.unread);
+          const item = items.find((i) => i.url === this.latest) ?? items.find(counted);
           if (item) await this.open(item, cx);
         } else if (command === "refresh") {
           this.refresh(cx);
@@ -221,9 +225,9 @@ export default class Inbox extends View {
   // Toasts for rows that just turned unread. The first fetch only sets the scene.
   announce(next) {
     if (!this.data) return;
-    const before = new Set(this.items().filter((i) => i.unread).map((i) => i.url));
+    const before = new Set(this.items().filter(counted).map((i) => i.url));
     const fresh = next.items
-      .filter((i) => this.fresh(i).length > 0 && !before.has(i.url))
+      .filter((i) => !i.draft && this.fresh(i).length > 0 && !before.has(i.url))
       .sort((a, b) => lastAt(b) - lastAt(a));
     if (fresh.length === 0) return;
     this.latest = fresh[0].url;
@@ -288,7 +292,7 @@ export default class Inbox extends View {
   }
 
   syncBadge() {
-    const count = this.enabled ? this.items().filter((i) => i.unread).length : 0;
+    const count = this.enabled ? this.items().filter(counted).length : 0;
     const text = count ? String(count) : null;
     if (text === this.badge) return;
     this.badge = text;
@@ -368,9 +372,12 @@ export default class Inbox extends View {
       .child(svg("mods/inbox/check.svg").size(13));
   }
 
-  olderHeader(t, count) {
+  // A group's title row at the end of the list; clicking it opens or folds the group, and `key`
+  // remembers which.
+  groupHeader(t, key, label) {
+    const open = this.groupsOpen[key];
     return h_flex()
-      .id("inbox-older")
+      .id(`inbox-group-${key}`)
       .px(8)
       .pt(8)
       .pb(4)
@@ -380,12 +387,12 @@ export default class Inbox extends View {
       .text_color(t.dim)
       .hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => {
-        this.olderOpen = !this.olderOpen;
-        save(OLDER_KEY, this.olderOpen);
+        this.groupsOpen[key] = !open;
+        save(key, !open);
         cx.notify();
       })
-      .child(svg(`mods/workspace-chrome/${this.olderOpen ? "chevron-down" : "chevron-right"}.svg`).size(12))
-      .child(`Older (${count})`);
+      .child(svg(`mods/workspace-chrome/${open ? "chevron-down" : "chevron-right"}.svg`).size(12))
+      .child(label);
   }
 
   rail(t, items, count) {
@@ -400,7 +407,7 @@ export default class Inbox extends View {
       .gap(4)
       .tooltip(count ? `Inbox: ${count} unread` : "Inbox")
       .on_click((_e, cx) => {
-        const item = items.find((i) => i.unread);
+        const item = items.find(counted);
         if (item) cx.spawn(async (cx) => this.open(item, cx));
         else this.refresh(cx);
       })
@@ -424,11 +431,18 @@ export default class Inbox extends View {
 
   rows(t, items) {
     const isOlder = (i) => !i.unread && Date.now() - i.last > OLDER_MS;
-    const rows = items.filter((i) => !isOlder(i)).map((item) => this.row(t, item));
-    const older = items.filter(isOlder);
-    if (older.length === 0) return rows;
-    rows.push(this.olderHeader(t, older.length));
-    if (this.olderOpen) rows.push(...older.map((item) => this.row(t, item)));
+    const ready = items.filter((i) => !i.draft);
+    const rows = ready.filter((i) => !isOlder(i)).map((item) => this.row(t, item));
+    // Foldable groups last: read rows quiet for two weeks, then every draft.
+    const groups = [
+      [OLDER_KEY, "Older", ready.filter(isOlder)],
+      [DRAFTS_KEY, "Drafts", items.filter((i) => i.draft)],
+    ];
+    for (const [key, title, group] of groups) {
+      if (group.length === 0) continue;
+      rows.push(this.groupHeader(t, key, `${title} (${group.length})`));
+      if (this.groupsOpen[key]) rows.push(...group.map((item) => this.row(t, item)));
+    }
     return rows;
   }
 
@@ -472,7 +486,7 @@ export default class Inbox extends View {
     if (!this.enabled) return div().size_full().bg(t.chrome);
     this.reload();
     const items = this.items();
-    const count = items.filter((i) => i.unread).length;
+    const count = items.filter(counted).length;
     const collapsed = narrow();
     const hideList = this.syncSection(collapsed);
     if (collapsed) return this.rail(t, items, count);

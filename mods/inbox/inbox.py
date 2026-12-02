@@ -7,7 +7,7 @@ Two sources, one row per merge request (or other to-do target):
   on your MRs, and unresolved threads waiting on you, from the discussions of every MR you
   wrote or commented on in the last WINDOW_DAYS days (merged and closed ones included).
 
-Draft MRs are left out, yours included, until they're marked ready.
+Each item says whether its MR is a draft (`draft`); the mod groups those apart.
 
 It prints facts only; what is read is the mod's business (main.js).
 
@@ -144,6 +144,7 @@ def todo_target(todo):
         "ref": ref,
         "project": (todo.get("project") or {}).get("path_with_namespace", ""),
         "title": target.get("title") or todo.get("body") or "",
+        "draft": bool(target.get("draft")),
     }
 
 
@@ -156,8 +157,6 @@ def build_items(mrs, notes, todos, since):
     """One item per URL: its pending to-dos, recent events and open threads."""
     items = {}
     for url, mr in mrs.items():
-        if mr.get("draft"):
-            continue
         found = notes.get(url) or {"events": [], "open_threads": 0}
         events = [e for e in found["events"] if parse_time(e[2]) >= since]
         open_threads = found["open_threads"]
@@ -172,13 +171,12 @@ def build_items(mrs, notes, todos, since):
             "ref": f"!{mr['iid']}",
             "project": mr["references"]["full"].rsplit("!", 1)[0],
             "title": mr["title"],
+            "draft": bool(mr.get("draft")),
             "todos": [],
             "events": [{"kind": k, "who": w, "at": a} for k, w, a in events],
             "open_threads": open_threads,
         }
     for todo in todos:
-        if (todo.get("target") or {}).get("draft"):
-            continue
         item = items.get(todo_url(todo))
         if item is None:
             item = {**todo_target(todo), "todos": [], "events": [], "open_threads": 0}

@@ -125,7 +125,7 @@ def todo(todo_id, url, action="review_requested", kind="MergeRequest", target=No
 
 
 class BuildItemsTest(unittest.TestCase):
-    def test_to_dos_and_notes_merge_by_url(self):
+    def test_to_dos_and_notes_merge_by_url_drafts_flagged(self):
         mrs = {
             "u1": merge_request(1),
             "u2": merge_request(2),
@@ -149,7 +149,10 @@ class BuildItemsTest(unittest.TestCase):
             todo(13, "u8", target={"iid": 8, "title": "Draft: theirs", "draft": True}),
         ]
         items = {i["url"]: i for i in inbox.build_items(mrs, notes, todos, SINCE)}
-        self.assertEqual(sorted(items), ["c1", "u1", "u3", "u4", "u7"])
+        self.assertEqual(sorted(items), ["c1", "u1", "u3", "u4", "u6", "u7", "u8"])
+        self.assertEqual(
+            sorted(url for url, i in items.items() if i["draft"]), ["u6", "u8"]
+        )
         self.assertEqual(
             (items["u4"]["events"], items["u4"]["open_threads"]),
             ([{"kind": "comment", "who": "fred", "at": T3}], 0),
@@ -161,6 +164,7 @@ class BuildItemsTest(unittest.TestCase):
                 "ref": "!1",
                 "project": "group/repo",
                 "title": "MR 1",
+                "draft": False,
                 "todos": [{"id": 10, "action": "mentioned", "who": "benoit", "at": T4}],
                 "events": [{"kind": "reply", "who": "nikola", "at": T2}],
                 "open_threads": 0,

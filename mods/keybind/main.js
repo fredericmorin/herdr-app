@@ -1,12 +1,16 @@
 // Keybind: keys whose action depends on what the window shows. `keybind.<name>` in keys.json runs
 // the first rule of <name> in ./binds.json whose `if` holds:
-//   { "new": [ { "if": { "shown": "board" }, "do": "issue-board.new" }, { "do": "space.new" } ] }
+//   { "new": [ { "if": { "mod": "issue-board" }, "do": "issue-board.new" }, { "do": "space.new" } ] }
 // `if.shown`: a layout node id that's on screen (not hidden, and the active child of every stack
-// above it). No `if`: always. `do`: a keys.json-style action, "name", "name:value" (the value
+// above it). `if.mod`: the focused pane is a copy of that mod. No `if`: always.
+// `do`: a keys.json-style action, "name", "name:value" (the value
 // fills the command's first argument) or { "command", "args" }; "<mod>.<command>" works too; a list
 // of actions runs each in turn.
 // `keybind.pane-next` / `keybind.pane-prev` skip binds.json: they focus the next / previous pane
 // across every unsettled tab of the focused space, in tab order, wrapping.
+// `keybind.board` skips it too: it shows the focused space's Board tab (a tab with an issue-board
+// pane), made if the space has none, with props { space } so it shows that space's board.
+// The tab bar's Board button and the status bar's ticket run it.
 // Draws nothing: it floats in my-main (patcher's keybind-float) so it's always loaded.
 
 import { View, div } from "gpui-kit";
@@ -30,6 +34,10 @@ function shown(node, id) {
 function holds(cond) {
   if (!cond) return true;
   if (cond.shown != null && !shown(layout(), cond.shown)) return false;
+  if (cond.mod != null) {
+    const pane = focused()?.pane;
+    if (!pane || panes().find((p) => p.pane === pane)?.mod !== cond.mod) return false;
+  }
   return true;
 }
 
@@ -61,6 +69,15 @@ function cyclePane(step) {
   run("pane.focus", { pane: target.pane });
 }
 
+function openBoard() {
+  const space = spaces().find((s) => s.id === focused()?.space);
+  if (!space) return;
+  const tabs = new Set(space.tabs.map((t) => t.id));
+  const board = panes().find((p) => p.mod === "issue-board" && tabs.has(p.tab));
+  if (board) run("tab.select", { id: board.tab });
+  else run("tab.new", { space: space.id, name: "Board", mod: "issue-board", props: { space: space.id } });
+}
+
 export default class Keybind extends View {
   init(_props, cx) {
     if (checking()) return;
@@ -69,6 +86,10 @@ export default class Keybind extends View {
         const name = await nextCommand();
         if (name === "pane-next" || name === "pane-prev") {
           cyclePane(name === "pane-next" ? 1 : -1);
+          continue;
+        }
+        if (name === "board") {
+          openBoard();
           continue;
         }
         // Read on every press: binds.json edits apply at once and errors show when they matter.

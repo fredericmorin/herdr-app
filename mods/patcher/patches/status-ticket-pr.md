@@ -19,8 +19,8 @@ Made on top of: `use-patched-copies` alone (the base only points the `status` bl
   - **Ticket**: `status.focused.ticket`: the Board icon (`mods/status-hub/board.svg`, a
     copy of the issue-board's), `<ref> <title> · <column>`, truncated (at most 420 px, and
     it shrinks first on a narrow window so the palette hint stays). Tooltip: the full text.
-    Click runs `layout.select {stack: "center", child: "board"}` (the Board, from
-    `board-toggle`).
+    Click runs `keybind.board` (the focused space's Board tab, made if it has none; the
+    `keybind` mod's `board` command, loaded by `keybind-float`).
   - Neither item takes a place in the bar when there is nothing to show.
 - Depends on `mods/status-hub` (`status.focused`, `status.reviews`, `status.git`; see its
   README) and its `run-status-hub` float. Without the hub, the bar looks like Herdr's.
@@ -40,7 +40,7 @@ Made on top of: `use-patched-copies` alone (the base only points the `status` bl
   - The `hint(t)` method sits right before `render()`; the new `review(t)` and `ticket(t)`
     methods go between them.
 - `layouts/main.json`: a `status` block showing `workspace-status` (the base points it at
-  the copy), and `board-toggle`'s `center` stack with a `board` child.
+  the copy).
 
 ## How to check it works
 
@@ -48,7 +48,7 @@ Made on top of: `use-patched-copies` alone (the base only points the `status` bl
    `use-patched-copies` and `status-ticket-pr`.
 2. `herdr-app status`: the `status` block shows `my-workspace-status`, no errors.
 3. Focus a session started from the Board: the bar shows its ref, title and column; a
-   click shows the Board.
+   click shows the space's Board tab.
 4. A space on a branch with an open PR shows `#N` and its state in its tone; a click opens
    the PR. A space without one shows neither item.
 5. Narrow the window: the ticket title truncates and the palette hint stays at the right.

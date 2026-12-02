@@ -1,17 +1,21 @@
-// The focused space's issue board, for the Board view (mods/issue-board): its repo's projects.json
+// Each space's issue board, for its Board tab (mods/issue-board): its repo's projects.json
 // "board" (./board/config.js), a Vikunja project (./board/tracker-vikunja.js) or one Linear scope
 // (./board/tracker-linear.js); a worktree space shows its repo's. Every tracker call is made here.
-// Publishes shared `status.board` (the board, its columns and cards) and `status.focused` (the focused
-// space's ticket, found by the label Start puts on a session's terminal), and runs what the Board asks
-// through `status.requests`; the edit dialog's answers go to `status.replies`. Contract: README.md.
+// Kept for every space with a Board tab and for the focused space; spaces of one repo share one load.
+// Publishes shared `status.board` (each space's board key, each board's columns and cards) and
+// `status.focused` (the focused space's ticket, found by the label Start puts on a session's terminal),
+// and runs what the Board asks through `status.requests`; the edit dialog's answers go to
+// `status.replies`. Contract: README.md.
 // Start reads the item, then opens claude-new; confirming there writes STARTED, and the card's tracker
 // moves it (Vikunja: Plan or Doing; Linear: In Progress, assigned to you if nobody has it).
-import { shared, setShared, layout, focused, spaces, panes, agents, terminals, openOverlay } from "herdr";
+import { shared, setShared, focused, spaces, panes, agents, terminals, openOverlay } from "herdr";
 import { boardEntry } from "./board/config.js";
 import { repoOfSpace, placeOf } from "./board/target.js";
 import { vikunjaTracker } from "./board/tracker-vikunja.js";
 import { linearTracker } from "./board/tracker-linear.js";
 
+// The Vikunja instance, the same as Settings' (mods/patcher/files/frame/settings/projects.js).
+const VIKUNJA = "https://todo.endor.one";
 const REFRESH = 60_000;
 // How long a rate-limited tracker's boards wait before asking again.
 const PAUSE = 5 * 60_000;
@@ -24,39 +28,28 @@ const REPLIES = "status.replies";
 // How long a reply waits for its dialog.
 const KEEP_REPLY = 60_000;
 
-function find(node, id) {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
 // A tracker without settings (Linear): no model or effort.
 const settingsOf = (tracker, labels) => tracker.settings?.of(labels) ?? { model: "", effort: "" };
+// A board not loaded yet.
+const UNLOADED = { columns: [], syncedAt: null, loading: false, error: "" };
 
 export class BoardHub {
   constructor(cx) {
-    // The Vikunja instance: the layout's board block (board-toggle patch).
-    const url = (find(layout(), "board")?.content?.props?.url ?? "https://todo.endor.one").replace(/\/+$/, "");
-    this.trackers = { vikunja: vikunjaTracker({ url }), linear: linearTracker() };
-    this.repo = undefined;  // the focused space's repo (its main checkout), null outside git; undefined until resolved
-    this.board = null;      // the repo's board, null without one
-    this.tracker = null;    // the board's tracker
+    this.trackers = { vikunja: vikunjaTracker({ url: VIKUNJA }), linear: linearTracker() };
+    // space id -> { repo, key, boardError }, each served space as last resolved. repo: its main checkout,
+    // null outside git, undefined until status.git has it; key: its board's, null without one;
+    // boardError: why projects.json's board for that repo isn't usable.
+    this.spaces = new Map();
     this.boards = new Map(); // key -> board, every board resolved this session: a dialog saves to its own
-    this.columns = [];
-    this.loading = false;
-    this.again = false;     // a refresh asked for mid-load: runs once this one ends
-    this.error = "";        // the board's last load or action error
-    this.boardError = "";   // why projects.json's board for this repo isn't usable
-    this.setup = {};        // tracker name -> true when it needs a token or a sign-in
+    // key -> { columns, syncedAt, loading, error, again }: each board's last load or action; again: a load
+    // asked for while one ran, done once it ends.
+    this.loads = new Map();
+    this.resolving = 0;      // the latest refresh's number: an older one that ends later doesn't overwrite spaces
+    this.setup = {};       // tracker name -> true when it needs a token or a sign-in
     this.readOnly = {};     // tracker name -> true once a write was refused
     this.pausedUntil = {};  // tracker name -> when a rate-limited tracker may load again
     this.signingIn = false;
-    this.syncedAt = null;
-    this.watched = null;    // what the last render's watch saw
+    this.watched = null;   // what the last render's watch saw
     this.taking = false;    // a timer is about to take the request queue
     this.published = { board: "", focused: "" };
     // The last confirmed start handled: the current one counts as handled, so an old start never replays.
@@ -69,39 +62,59 @@ export class BoardHub {
     this.refresh(cx);
   }
 
-  // Writes status.board when it changed.
+  // Writes status.board when it changed: each served space's { repo, key, boardError }, and each of
+  // their boards once, by key.
   publish() {
-    const { board, tracker } = this;
+    const spacesOut = {};
+    const boardsOut = {};
+    for (const [id, s] of this.spaces) {
+      spacesOut[id] = s;
+      if (!s.key || s.key in boardsOut) continue;
+      const board = this.boards.get(s.key);
+      const tracker = this.trackers[board.tracker];
+      const load = this.loads.get(s.key) ?? UNLOADED;
+      boardsOut[s.key] = {
+        key: s.key,
+        title: tracker.titleOf(board),
+        openUrl: tracker.openUrl(board),
+        tracker: { name: tracker.name, title: tracker.title, noun: tracker.noun, labelKey: tracker.labelKey,
+          setup: tracker.setup, settings: tracker.settings && { models: tracker.settings.models, efforts: tracker.settings.efforts } },
+        columns: load.columns,
+        syncedAt: load.syncedAt,
+        loading: load.loading,
+        error: load.error,
+        setup: Boolean(this.setup[tracker.name]),
+        readOnly: Boolean(this.readOnly[tracker.name]),
+      };
+    }
     const text = JSON.stringify({
-      key: board?.key ?? null,
-      repo: this.repo,
-      title: board ? tracker.titleOf(board) : null,
-      openUrl: board ? tracker.openUrl(board) : null,
-      tracker: tracker && { name: tracker.name, title: tracker.title, noun: tracker.noun, labelKey: tracker.labelKey,
-        setup: tracker.setup, settings: tracker.settings && { models: tracker.settings.models, efforts: tracker.settings.efforts } },
       trackers: Object.values(this.trackers).map(t => ({ name: t.name, title: t.title, labelKey: t.labelKey, hint: t.hint, example: t.example })),
-      columns: this.columns,
-      syncedAt: this.syncedAt,
-      loading: this.loading,
-      error: this.error,
-      boardError: this.boardError,
-      setup: Boolean(tracker && this.setup[tracker.name]),
-      readOnly: Boolean(tracker && this.readOnly[tracker.name]),
       signingIn: this.signingIn,
+      spaces: spacesOut,
+      boards: boardsOut,
     });
     if (text === this.published.board) return;
     this.published.board = text;
     setShared(BOARD, JSON.parse(text));
   }
 
-  // The focused space's board from projects.json: sets repo, board, tracker and boardError.
-  async resolve() {
+  // The spaces the hub keeps a board for: each with a Board tab (an issue-board pane), and the
+  // focused one (its ticket, in status.focused).
+  served() {
+    const spaceOf = new Map(spaces().flatMap(s => (s.tabs ?? []).map(t => [t.id, s.id])));
+    const ids = new Set(panes().filter(p => p.mod === "issue-board").map(p => spaceOf.get(p.tab)).filter(Boolean));
+    const f = focused()?.space;
+    if (f) ids.add(f);
+    return ids;
+  }
+
+  // A space's board from projects.json: { repo, key, boardError }; remembers the board by its key.
+  async resolve(space) {
     let repo = null;
     let board = null;
     let boardError = "";
     try {
-      const space = focused()?.space;
-      repo = space ? repoOfSpace(space) : null;
+      repo = repoOfSpace(space);
       const entry = repo ? await boardEntry(repo, Object.keys(this.trackers)) : null;
       if (entry) {
         try {
@@ -113,54 +126,71 @@ export class BoardHub {
     } catch (e) {
       boardError = e.message;
     }
-    if (board?.key !== this.board?.key) {
-      this.columns = [];
-      this.error = "";
-      this.syncedAt = null;
-    }
     if (board) this.boards.set(board.key, board);
-    this.repo = repo;
-    this.board = board;
-    this.tracker = board ? this.trackers[board.tracker] : null;
-    this.boardError = boardError;
+    return { repo, key: board?.key ?? null, boardError };
   }
 
-  // Applies what tracker says about error e: setup, read-only, pause, the message.
-  fail(tracker, e, what, write = false) {
+  loadOf(key) {
+    if (!this.loads.has(key)) this.loads.set(key, { ...UNLOADED });
+    return this.loads.get(key);
+  }
+
+  // Loads one board's columns, one load at a time per board. A rate-limited tracker keeps its columns and
+  // its message until the pause is over.
+  async load(key) {
+    const board = this.boards.get(key);
+    const tracker = this.trackers[board.tracker];
+    if ((this.pausedUntil[tracker.name] ?? 0) > Date.now()) return;
+    const load = this.loadOf(key);
+    if (load.loading) { load.again = true; return; }
+    load.loading = true;
+    load.error = "";
+    this.publish();
+    try {
+      load.columns = await tracker.load(board);
+      this.setup[tracker.name] = false;
+      load.syncedAt = Date.now();
+    } catch (e) {
+      this.fail(tracker, e, "load the board", false, key);
+    }
+    load.loading = false;
+    this.publish();
+    if (load.again) {
+      load.again = false;
+      this.load(key);
+    }
+  }
+
+  // Applies what tracker says about error e: setup, read-only, pause, the message. The message goes on
+  // board key, or (a confirmed Start names only its tracker) on every board of that tracker.
+  fail(tracker, e, what, write = false, key = null) {
     const p = tracker.problem(e, what, write);
     if (p.setup) this.setup[tracker.name] = true;
     if (p.readOnly) this.readOnly[tracker.name] = true;
     if (p.pause) this.pausedUntil[tracker.name] = Date.now() + PAUSE;
+    const keys = key ? [key] : [...this.boards.values()].filter(b => b.tracker === tracker.name).map(b => b.key);
     // A tracker that needs setup shows its setup screen instead of a line.
-    this.error = p.setup ? "" : p.message;
+    for (const k of keys) this.loadOf(k).error = p.setup ? "" : p.message;
     this.publish();
   }
 
-  refresh(cx) {
-    if (this.loading) { this.again = true; return; }
-    this.loading = true;
-    this.again = false;
-    this.publish();
-    cx.spawn(async (cx) => {
-      await this.resolve();
-      const { board, tracker } = this;
-      // A rate-limited tracker keeps its columns and its message until the pause is over.
-      const paused = tracker && (this.pausedUntil[tracker.name] ?? 0) > Date.now();
-      if (!paused) this.error = "";
-      if (!board) {
-        this.columns = [];
-      } else if (!paused) {
-        try {
-          this.columns = await tracker.load(board);
-          this.setup[tracker.name] = false;
-          this.syncedAt = Date.now();
-        } catch (e) {
-          this.fail(tracker, e, "load the board");
-        }
+  // Resolves every served space and publishes them at once (a new Board tab learns its board without
+  // waiting for any load), then loads the boards of the spaces in `only` (null: all of them) and any
+  // served board never loaded yet. Each board loads once, however many spaces show it.
+  refresh(cx, only = null) {
+    const n = ++this.resolving;
+    cx.spawn(async () => {
+      const resolved = new Map();
+      for (const id of this.served()) resolved.set(id, await this.resolve(id));
+      if (n === this.resolving) {
+        this.spaces = resolved;
+        this.publish();
       }
-      this.loading = false;
-      this.publish();
-      if (this.again) this.refresh(cx);
+      const keys = new Set();
+      for (const [id, s] of resolved) {
+        if (s.key && (!only || only.has(id) || !this.loads.has(s.key))) keys.add(s.key);
+      }
+      for (const key of keys) this.load(key);
     });
   }
 
@@ -177,7 +207,7 @@ export class BoardHub {
       try {
         await at.tracker.move(at.board, item, column);
       } catch (e) {
-        this.fail(at.tracker, e, "move it", true);
+        this.fail(at.tracker, e, "move it", true, key);
         return;
       }
       this.refresh(cx);
@@ -192,7 +222,7 @@ export class BoardHub {
       try {
         p = await at.tracker.start(at.board, item, column);
       } catch (e) {
-        this.fail(at.tracker, e, "read it");
+        this.fail(at.tracker, e, "read it", false, key);
         return;
       }
       openOverlay({ mod: "claude-new", kind: "dialog", width: 780, props: { ...p, started: STARTED } });
@@ -204,14 +234,14 @@ export class BoardHub {
     const at = this.named(key);
     if (this.signingIn || !at) return;
     this.signingIn = true;
-    this.error = "";
+    this.loadOf(key).error = "";
     this.publish();
     cx.spawn(async (cx) => {
       try {
         await at.tracker.signIn();
         this.setup[at.tracker.name] = false;
       } catch (e) {
-        this.error = `Couldn't sign in to ${at.tracker.title}: ${e.message}`;
+        this.loadOf(key).error = `Couldn't sign in to ${at.tracker.title}: ${e.message}`;
       }
       this.signingIn = false;
       this.publish();
@@ -302,11 +332,14 @@ export class BoardHub {
   }
 
   // status.focused: the focused space's place and its ticket, from the labels on the focused terminal,
-  // else on an agent in the focused tab, else in the space. Only cards on the shown board count.
+  // else on an agent in the focused tab, else in the space. Only cards on the space's board count.
   focusedValue() {
     const f = focused();
     const space = spaces().find(s => s.id === f?.space);
     if (!space) return { where: null, ticket: null };
+    const key = this.spaces.get(space.id)?.key;
+    const columns = key ? this.loads.get(key)?.columns ?? [] : [];
+    const tracker = key ? this.boards.get(key).tracker : null;
     const where = JSON.stringify([space.machine ?? null, placeOf(space, panes())]);
     const keys = Object.values(this.trackers).map(t => t.labelKey);
     const labelsOf = new Map(terminals().map(t => [t.address, t.labels ?? {}]));
@@ -320,9 +353,9 @@ export class BoardHub {
     const inSpace = agents().filter(a => tabs.has(a.tab));
     const labels = [labelOn(f.terminal), ...inTab.map(a => labelOn(a.address)), ...inSpace.map(a => labelOn(a.address))].filter(Boolean);
     for (const label of labels) {
-      for (const column of this.columns) {
+      for (const column of columns) {
         const card = column.cards.find(c => c.label === label);
-        if (card) return { where, ticket: { tracker: this.tracker.name, ref: card.ref, title: card.title, column: column.title, url: card.url } };
+        if (card) return { where, ticket: { tracker, ref: card.ref, title: card.title, column: column.title, url: card.url } };
       }
     }
     return { where, ticket: null };
@@ -337,15 +370,20 @@ export class BoardHub {
     const s = shared(STARTED);
     if (s?.at && s.at > this.lastStarted) cx.timer.after(0, (cx) => this.started(cx));
 
-    // A refresh besides the timer: another space focused, its repo found (status.git), or a card's
-    // session that stopped working or ended (it may have moved its card).
+    // A refresh besides the timer: a card's session that stopped working or ended (it may have moved its
+    // card) reloads every board; another space focused reloads its board; a Board tab made or closed, or a
+    // served space's repo found or changed (status.git), loads only boards never loaded.
     const space = focused()?.space ?? null;
-    const now = { space, repo: space ? repoOfSpace(space) : null, working: this.working() };
+    const served = [...this.served()].sort();
+    // String(): a repo still unknown (undefined) and no repo (null) differ.
+    const now = { space, served: JSON.stringify(served.map(id => [id, String(repoOfSpace(id))])), working: this.working() };
     const last = this.watched;
     this.watched = now;
     if (last) {
       const settled = [...last.working].some(label => !now.working.has(label));
-      if (now.space !== last.space || now.repo !== last.repo || settled) cx.timer.after(0, (cx) => this.refresh(cx));
+      if (settled) cx.timer.after(0, (cx) => this.refresh(cx));
+      else if (now.space !== last.space) cx.timer.after(0, (cx) => this.refresh(cx, new Set(space ? [space] : [])));
+      else if (now.served !== last.served) cx.timer.after(0, (cx) => this.refresh(cx, new Set()));
     }
 
     const focusedText = JSON.stringify(this.focusedValue());

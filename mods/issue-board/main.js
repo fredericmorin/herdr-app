@@ -1,14 +1,16 @@
-// The focused space's issue board, drawn from shared `status.board`: the status hub (mods/status-hub,
-// board.js there) resolves the board from projects.json, loads it, and makes every Vikunja and Linear call.
+// A space's issue board, shown in its Board tab (a tab whose pane is this mod, opened by the tab bar's Board
+// button or cmd-b through `keybind.board`), drawn from that space's entry in shared `status.board`: the status
+// hub (mods/status-hub, board.js there) resolves each space's board from projects.json, loads it, and makes
+// every Vikunja and Linear call.
 // This mod only draws columns and cards and asks the hub for actions through `status.requests`
 // (./requests.js): refresh, move, start, sign-in; the edit dialog's read and save.
 // Cards open in the browser, move to another column, or start a Claude session: the hub reads the item and
 // opens claude-new with the ticket as its first message; confirming there has the hub move the card
-// (Vikunja: Plan or Doing; Linear: In Progress), and this mod shows the terminals again.
+// (Vikunja: Plan or Doing; Linear: In Progress).
 // The message ends with a "Vikunja ticket:" or "Linear ticket:" line: the session's vikunja-ticket or
 // linear-ticket skill (~/.claude/skills) moves the card on from there.
 // "+" in a column that takes new items, and Edit on a card, open this mod again as a dialog (./edit.js).
-// `issue-board.new` (cmd-n through the keybind mod, while the board shows) is the To-Do column's "+".
+// `issue-board.new` (cmd-n through the keybind mod, while a Board tab has focus) is the To-Do column's "+".
 // Start labels the session's terminal (vikunja.task=<id>, linear.issue=<ID>): while Claude runs there, the
 // card shows that session's space, tab and status, a click goes to it, and Start gives way to a button
 // that opens the item. Its space's pull/merge request (the status hub's `status.reviews`) shows under it
@@ -16,15 +18,13 @@
 // (no worktree), with the failed checks as the first message.
 // A done column shows its 10 most recently done cards; a Show all toggle under them lists the rest below it.
 // A hidden column (Linear's "hidden") is only a name in the Hidden columns list and a Move target.
-// Props { url }: read by the hub (the Vikunja instance). Props { edit }: the edit dialog (./edit.js).
+// Props { space }: the Board tab's space (keybind.board sets it). Props { edit }: the edit dialog (./edit.js).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, theme, nextCommand, exec, openOverlay, appHome, home, checking, shared, layout, run, spaces, agents, terminals, focused, panes } from "herdr";
+import { props, theme, nextCommand, exec, openOverlay, appHome, home, checking, shared, run, spaces, agents, terminals, panes, focused } from "herdr";
 import { EditDialog } from "./edit.js";
 import { request } from "./requests.js";
 
-// claude-new writes { plan, at, ref } here when Start is confirmed; the hub moves the card, this mod shows the terminals.
-const STARTED = "issue-board.started";
 const COLUMN = 272;
 // Done cards shown before Show all.
 const RECENT = 10;
@@ -35,20 +35,6 @@ function ago(ms) {
   const m = Math.floor(sec / 60);
   return m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`;
 }
-
-function findNode(node, id) {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const found = findNode(child, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-// The layout's `center` stack shows the board (board-toggle); showTerminals switches it to the tab.
-const onBoard = () => findNode(layout(), "center")?.active === "board";
-const showTerminals = () => { if (onBoard()) run("layout.select", { stack: "center", child: "main" }); };
 
 function due(date) {
   if (!date) return null;
@@ -100,21 +86,28 @@ function fixCi(review) {
   const message = [`The CI of ${item.repository}${sign(item)}${item.number} failed: ${item.url}`,
     ...(checks ? ["", "Failed checks:", checks] : []), "",
     "Read the failed jobs' logs (gh or glab), find the cause and fix it on this branch."].join("\n");
-  showTerminals();
   openOverlay({ mod: "claude-new", kind: "dialog", width: 780,
     props: { space: review.space, folder: review.folder, worktree: false, plan: false, message } });
 }
 
+// Space's board from the hub's status.board, as one object: its { repo, key, boardError }, its board's
+// columns and state (none until resolved), every tracker and the sign-in flag.
+function boardOf(space) {
+  const all = shared("status.board") ?? {};
+  const s = all.spaces?.[space] ?? {};
+  return { ...(s.key ? all.boards?.[s.key] : null), key: s.key ?? null, repo: s.repo, boardError: s.boardError,
+    trackers: all.trackers, signingIn: all.signingIn };
+}
+
 class Board {
   init(_props, cx) {
+    // A Board tab made before tabs carried their space shows the focused space's board.
+    this.space = props()?.space ?? null;
     this.handle = cx.focus_handle();
     this.key = null;        // the board the Move row and Show all belong to
     this.moving = null;     // the card whose Move row is open
     this.showAll = false;   // a done column lists every card, not only the RECENT latest
-    this.space = undefined; // the focused space at the last render
     this.copied = "";       // the hint line last copied: its button says Copied
-    // The last confirmed start handled: a new copy takes the current one as handled, so it never replays an old start.
-    this.lastStarted = shared(STARTED)?.at ?? 0;
     if (checking()) return;
     cx.spawn(async () => {
       for (;;) {
@@ -122,26 +115,11 @@ class Board {
       }
     });
     // Redraws the "synced …s ago" label each second.
-    cx.timer.every(1000, (cx) => { if (shared("status.board")?.syncedAt) cx.notify(); });
+    cx.timer.every(1000, (cx) => { if (this.board().syncedAt) cx.notify(); });
   }
 
-  // A start confirmed in claude-new (tab.new already selected its tab): show it. The hub moves the card.
-  handleStarted() {
-    const s = shared(STARTED);
-    if (!s?.at || s.at <= this.lastStarted) return;
-    this.lastStarted = s.at;
-    showTerminals();
-  }
-
-  // Going to another space while the Board shows hands the keyboard to that space's terminal, hidden
-  // behind the Board, where keys reach nothing: the Board takes it. my-tabs gives it back to the pane
-  // when the terminals show again (board-toggle).
-  watch(cx) {
-    const space = focused()?.space ?? null;
-    const last = this.space;
-    this.space = space;
-    // render can't move focus: a timer does it after render returns.
-    if (last !== undefined && space !== last && onBoard()) cx.timer.after(0, () => this.handle.focus());
+  board() {
+    return boardOf(this.space ?? focused()?.space);
   }
 
   // Each item's live Claude session, from the label Start put on its terminal: "key=value" ->
@@ -177,7 +155,9 @@ class Board {
 
   // A new item in the first column that takes one (To-Do), as its "+" does.
   newTask() {
-    const b = shared("status.board") ?? {};
+    // Every Board tab's copy listens: only the focused space's takes it.
+    if (this.space && this.space !== focused()?.space) return;
+    const b = this.board();
     if (!this.writable(b)) return;
     const columns = b.columns ?? [];
     const column = columns.find(c => c.todo && c.add) ?? columns.find(c => c.add);
@@ -195,9 +175,7 @@ class Board {
   }
 
   render(cx) {
-    this.handleStarted();
-    this.watch(cx);
-    const b = shared("status.board") ?? {};
+    const b = this.board();
     const tracker = b.tracker;
     const columns = b.columns ?? [];
     // Another board: its Move row and Show all start over.
@@ -223,11 +201,7 @@ class Board {
       const moving = this.moving === item.id;
       const session = sessions.get(item.label);
       const browse = () => exec("open", [item.url]);
-      // Same jump as the agents list: the terminals come back if the Board is up.
-      const goToSession = () => {
-        showTerminals();
-        run("pane.focus", { pane: session.pane });
-      };
+      const goToSession = () => run("pane.focus", { pane: session.pane });
       return v_flex().id(`task-${item.id}`).w_full().p(10).gap(6).rounded(8).bg(t.background).border_1()
         .border_color(moving ? t.accent : t.border).hover(s => s.bg(t.hover))
         .on_click(() => session ? goToSession() : browse())
@@ -346,14 +320,24 @@ class Board {
             code(`board-${tr.name}`, `"${key}": { "board": ${tr.example} }`)])));
     };
 
+    // Waiting for the hub: what it's doing, with a spinner.
+    const waiting = (text) => h_flex().p(20).gap(8).items_center().text_size(13).text_color(t.muted)
+      .child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.dim).spin(900))
+      .child(text);
+
     let body;
-    // repo is left out until the hub has looked at the space.
-    if (b.repo === undefined || b.boardError) {
+    if (b.boardError) {
       body = div();
+    } else if (b.repo === undefined) {
+      // repo is left out until the hub has looked at the space.
+      body = waiting("Looking for this space's board…");
     } else if (!b.key) {
       body = noBoard();
     } else if (b.setup) {
       body = setupView(tracker.setup);
+    } else if (!b.syncedAt && !b.error) {
+      // Nothing loaded yet: the first load runs (or starts in a moment).
+      body = waiting(`Loading from ${tracker.title}…`);
     } else {
       const hidden = columns.filter(c => c.hidden);
       body = h_flex().id("columns").flex_1().min_h(0).p(12).gap(12).items_start().overflow_x_scrollbar()
@@ -369,7 +353,7 @@ class Board {
   }
 }
 
-// A copy opened with props { edit } is the edit dialog (./edit.js); the layout's copy is the board.
+// A copy opened with props { edit } is the edit dialog (./edit.js); a Board tab's copy is the board.
 // Plain classes behind this one View, so each re-renders exactly as this copy does.
 export default class IssueBoard extends View {
   init(p, cx) {

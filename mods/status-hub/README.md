@@ -1,7 +1,7 @@
 # Status hub
 
 The one place that fetches each space's git facts, its repos' worktree lists, its
-pull/merge request status and the focused space's issue board (Vikunja or Linear). It
+pull/merge request status and each space's issue board (Vikunja or Linear). It
 publishes them as shared state; other mods only read. The Board (`mods/issue-board`) asks
 for tracker actions through a request queue: every Vikunja and Linear call is made here.
 
@@ -119,25 +119,29 @@ Review = { host: "github" | "gitlab", repository, number, title, url,
 ### `status.board`
 
 ```
-{ key, repo, title, openUrl, tracker, trackers, columns, syncedAt, loading,
-  error, boardError, setup, readOnly, signingIn }
+{ trackers, signingIn, spaces: { [space id]: space }, boards: { [key]: board } }
+space    = { repo, key, boardError }
+board    = { key, title, openUrl, tracker, columns, syncedAt, loading, error, setup, readOnly }
 tracker  = { name, title, noun, labelKey, setup: { title, steps: [{ text, copy? }], signIn? },
-             settings: { models, efforts } | null } | null
+             settings: { models, efforts } | null }
 trackers = [{ name, title, labelKey, hint, example }]   every tracker, for "no board" hints
 column   = { id, title, limit, done, add, todo, capped, cards, type?, hidden? }  (hidden: Linear's "hidden" list)
 card     = { id, ref, title, description, done, doneAt, due, urgency,
              labels: [{ id?, title, color }], who, url, label, model?, effort?, … }
 ```
 
-- The focused space's board: its repo's `board` in `projects.json` (keyed by the main
-  checkout, so a worktree space shows its repo's), parsed by `board/tracker-vikunja.js` or
-  `board/tracker-linear.js`. The repo comes from `status.git` (`board/target.js`).
-- `key`: the board's id, null without a board. `repo`: the main checkout, null outside git
-  or on another machine; **left out** while the hub hasn't looked at the space yet.
-- `openUrl`: the tracker page. `syncedAt`: the last good load (ms). `loading`: a load runs.
-- `error`: the last load or action error. `boardError`: why `projects.json`'s entry isn't
-  usable. `setup`: the tracker needs a token or a sign-in (show `tracker.setup`: each step's
-  `text`, then its `copy` line with a Copy button).
+- `spaces`: every space with a Board tab (an `issue-board` pane; `keybind.board` gives it
+  `props: { space }`, and it draws `spaces[space]`), and the focused space. A space's board is
+  its repo's `board` in `projects.json` (keyed by the main checkout, so a worktree space shows
+  its repo's), parsed by `board/tracker-vikunja.js` or `board/tracker-linear.js`. The repo
+  comes from `status.git` (`board/target.js`). A space not resolved yet isn't listed.
+- `key`: its board's id (in `boards`), null without a board. `repo`: the main checkout, null
+  outside git or on another machine; **left out** while the hub hasn't looked at the space yet.
+  `boardError`: why `projects.json`'s entry isn't usable.
+- `boards`: each board a listed space shows, once, however many spaces share it.
+  `openUrl`: the tracker page. `syncedAt`: the last good load (ms). `loading`: a load runs.
+  `error`: the last load or action error. `setup`: the tracker needs a token or a sign-in
+  (show `tracker.setup`: each step's `text`, then its `copy` line with a Copy button).
   `readOnly`: a write was refused. `signingIn`: a Linear browser sign-in is waiting.
 - Cards keep their tracker fields (Linear adds `team`, `teamKey`, `state`, `type`,
   `assigned`, `branch`); requests send them back as they are. `label` is the terminal label
@@ -145,9 +149,12 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
   a Vikunja card's `model/` and `effort/` labels ("" for Default); Linear cards have none.
 - Descriptions are included (Markdown): this repo's board was 26 KB; leave them out
   if it grows past ~200 KB (Start and Edit read the item fresh anyway).
-- Updates every 60 s, when another space is focused or its repo is found, when a card's
-  session stops working or ends, and after the hub's own writes. The Vikunja instance is
-  the layout's `board` block's `props.url` (default `https://todo.endor.one`). Its token is
+- Every board loads every 60 s, when a card's session stops working or ends, and after the
+  hub's own writes. Focusing another space loads its board; a new Board tab or a space's repo
+  found loads only boards not loaded yet (a loaded one shows at once). `spaces` is published as
+  soon as it's resolved, before any load; each board loads one at a time (a load asked for
+  mid-load runs once after it), independently of the others. The Vikunja instance is
+  `VIKUNJA` in `board.js` (`https://todo.endor.one`, as in Settings). Its token is
   the one Claude Code has: the headers of the user-scope MCP server with URL `<url>/api/v2/mcp`
   in `<dir>/.claude.json`, read by `board/claude-mcp-headers.mjs` for each call. `<dir>` is
   the board's `claudeConfig` in `projects.json` (`"board": { "vikunja": 16, "claudeConfig":
@@ -160,8 +167,8 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
 { where, ticket: { tracker, ref, title, column, url } | null }
 ```
 
-- `where`: the focused space's key, as in `status.git`. `ticket`: the card on the shown
-  board whose `label` is on the focused terminal, else on an agent in the focused tab,
+- `where`: the focused space's key, as in `status.git`. `ticket`: the card on the focused
+  space's board whose `label` is on the focused terminal, else on an agent in the focused tab,
   else in the space. `column` is its column's title.
 - Readers: the status bar (step 5).
 
@@ -176,9 +183,9 @@ status.replies  = { [id]: { ok, value?, error?, id?, at } }
   (`mods/issue-board/requests.js`); the hub takes the queue and sets it to `[]`.
   `id`: `${Date.now()}-${n}`. `key`: the board's key; the hub remembers every board it
   resolved this session, so a dialog that outlives a focus change saves to its own.
-- Board ops, fire and forget (failures land in `status.board`'s `error` / `readOnly` /
-  `setup`):
-  - `board.refresh {}`
+- Board ops, fire and forget (failures land in the key's `status.board.boards` entry: `error` /
+  `readOnly` / `setup`; a confirmed Start's on every board of its tracker):
+  - `board.refresh {}`: every board.
   - `board.move {key, item, column}`: item = a card, column = a column without `cards`.
   - `board.start {key, item, column}`: reads the item, then opens `claude-new` with the
     ticket message and `started: "issue-board.started"`. Confirming there writes that key;

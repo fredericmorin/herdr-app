@@ -40,7 +40,7 @@ diff -ru a/mods/workspace-status/main.js b/mods/workspace-status/main.js
 +    // Shrinks first, icon included, so the palette hint stays on a narrow window.
 +    return h_flex().id("status-ticket").flex_shrink(1).min_w(0).max_w(420).overflow_hidden().gap(6).items_center()
 +      .tooltip(`${k.ref} ${k.title} · ${k.column}`)
-+      .on_click(() => run("layout.select", { stack: "center", child: "board" }))
++      .on_click(() => run("keybind.board"))
 +      .child(svg("mods/status-hub/board.svg").size(13).flex_shrink(0))
 +      .child(div().min_w(0).truncate().child(`${k.ref} ${k.title} · ${k.column}`));
 +  }

@@ -8,7 +8,9 @@ Made on top of: `use-patched-copies`. Copied from flozero/herdr-mods (made there
 `new-worktree-dialog`) and rebuilt on this base. Two hunks use one line of context so it
 applies in any order with the other patches: `layouts/main.json` (`board-toggle` adds
 `toast` next to `titlebar`) and `new-menu`'s New space row (`open-all-worktrees` changes the
-rows two lines below it; its own `new-menu` hunks also use one line of context for this).
+rows two lines below it; its own `new-menu` hunks also use one line of context for this),
+and `spaces`' sidebar + button (`collapsible-sidebar-sections` changes the `"Spaces"` title two
+lines above it, also with one line of context).
 
 ## What it does
 

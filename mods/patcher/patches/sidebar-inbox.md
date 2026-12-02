@@ -9,7 +9,9 @@ context (it changes no line of the base).
 ## What it does
 
 - `layouts/my-main.json`: `sidebar-lists` gets a third block, `inbox`, after `agents`,
-  sized like its siblings (`weight: 1`, `min: 90`). When the sidebar is collapsed to its
+  sized like its siblings (`weight: 1`), with `min: 42`, its header's height, so the mod can
+  fold it to its header (`syncSection`, as `collapsible-sidebar-sections` does for Spaces and
+  Agents). When the sidebar is collapsed to its
   rail, the mod draws an icon with the unread count instead of the list (it reads the
   `sidebar` block's width, as `my-spaces` does).
 - Depends on `mods/inbox` (our own mod: `main.js` draws it, `inbox.py` asks GitLab through

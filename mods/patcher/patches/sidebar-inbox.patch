@@ -12,7 +12,7 @@ diff -ru a/layouts/main.json b/layouts/main.json
 +              "size": {
 +                "weight": 1
 +              },
-+              "min": 90,
++              "min": 42,
 +              "content": {
 +                "mod": "inbox"
 +              }

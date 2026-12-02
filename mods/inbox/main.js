@@ -10,6 +10,7 @@ const FETCH_TIMEOUT_MS = 300000;
 const DATA_KEY = "inbox.data";
 const READ_KEY = "inbox.read";
 const OLDER_KEY = "inbox.older-open";
+const FOLDED_KEY = "inbox.folded";
 const OLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const FORGET_MS = 15 * 24 * 60 * 60 * 1000;
 
@@ -99,6 +100,7 @@ export default class Inbox extends View {
     this.badge = undefined;
     this.hovered = null;
     this.olderOpen = load(OLDER_KEY, false);
+    this.sectionFolded = load(FOLDED_KEY, false) === true;
     // Unknown until projects.json is read: nothing is shown, fetched or badged before that.
     this.enabled = undefined;
     if (checking()) {
@@ -430,13 +432,50 @@ export default class Inbox extends View {
     return rows;
   }
 
+  // Folds the list away, as the Spaces and Agents lists do (patch collapsible-sidebar-sections):
+  // its block shrinks to the header.
+  foldSection(cx) {
+    this.sectionFolded = !this.sectionFolded;
+    save(FOLDED_KEY, this.sectionFolded);
+    cx.notify();
+  }
+
+  // Sizes the block to the fold: the header's height while folded, the size it had before once
+  // unfolded. Checked on every draw: the layout comes back unfolded at start and when it reloads.
+  // The rail shows the inbox, folded or not. Returns whether the list is folded away.
+  syncSection(collapsed) {
+    const head = 42;
+    const fold = this.sectionFolded && !collapsed;
+    const node = find(layout(), BLOCK);
+    if (!node) return fold;
+    if (fold && node.size?.px !== head) {
+      this.sectionSize = node.size;
+      run("layout.resize", { id: BLOCK, px: head });
+    } else if (!fold && this.sectionShrunk) {
+      run("layout.resize", { id: BLOCK, ...(this.sectionSize ?? { weight: 1 }) });
+    }
+    this.sectionShrunk = fold;
+    return fold;
+  }
+
+  // The list's title: clicking it folds the list; the chevron says which way.
+  sectionTitle(t, text) {
+    return h_flex().id("section-fold").flex_1().min_w(0).h_full().gap(5).items_center().cursor_pointer()
+      .hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => this.foldSection(cx))
+      .child(text)
+      .child(svg(`mods/workspace-chrome/chevron-${this.sectionFolded ? "right" : "down"}.svg`).size(11).flex_none());
+  }
+
   render(cx) {
     const t = theme();
     if (!this.enabled) return div().size_full().bg(t.chrome);
     this.reload();
     const items = this.items();
     const count = items.filter((i) => i.unread).length;
-    if (narrow()) return this.rail(t, items, count);
+    const collapsed = narrow();
+    const hideList = this.syncSection(collapsed);
+    if (collapsed) return this.rail(t, items, count);
     const empty = this.data && items.length === 0 && !this.error;
     const fetchedAt = this.data?.fetched_at ? Date.parse(this.data.fetched_at) : 0;
     return v_flex()
@@ -461,11 +500,10 @@ export default class Inbox extends View {
             this.markSeen(items, cx);
           })
           .child(
-            div()
+            this.sectionTitle(t, count ? `Inbox (${count})` : "Inbox")
               .text_size(11.5)
               .font_medium()
-              .text_color(count ? t.foreground : t.dim)
-              .child(count ? `Inbox (${count})` : "Inbox"),
+              .text_color(count ? t.foreground : t.dim),
           )
           .child(
             div()
@@ -481,7 +519,7 @@ export default class Inbox extends View {
               ),
           ),
       )
-      .when(Boolean(this.error), (el) =>
+      .when(Boolean(this.error) && !hideList, (el) =>
         el.child(
           div()
             .id("inbox-error")
@@ -495,17 +533,19 @@ export default class Inbox extends View {
             .child(`GitLab: ${this.error}`),
         ),
       )
-      .when(empty, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing waiting on you.")))
-      .when(!this.data && !this.error, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
-      .child(
-        v_flex()
-          .id("inbox-list")
-          .flex_1()
-          .min_h(0)
-          .px(8)
-          .pb(6)
-          .overflow_y_scrollbar()
-          .children(this.rows(t, items)),
+      .when(empty && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing waiting on you.")))
+      .when(!this.data && !this.error && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
+      .when(!hideList, (el) =>
+        el.child(
+          v_flex()
+            .id("inbox-list")
+            .flex_1()
+            .min_h(0)
+            .px(8)
+            .pb(6)
+            .overflow_y_scrollbar()
+            .children(this.rows(t, items)),
+        ),
       );
   }
 }

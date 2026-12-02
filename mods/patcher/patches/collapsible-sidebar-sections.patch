@@ -1,0 +1,158 @@
+diff -ru a/layouts/main.json b/layouts/main.json
+--- a/layouts/main.json	2026-12-02 10:05:42
++++ b/layouts/main.json	2026-12-02 10:08:33
+@@ -51,7 +51,7 @@
+               "size": {
+                 "weight": 1
+               },
+-              "min": 90,
++              "min": 31,
+               "content": {
+                 "mod": "my-spaces"
+               }
+@@ -62,7 +62,7 @@
+               "size": {
+                 "weight": 1
+               },
+-              "min": 90,
++              "min": 42,
+               "content": {
+                 "mod": "my-agents"
+               }
+diff -ru a/mods/agents/main.js b/mods/agents/main.js
+--- a/mods/agents/main.js	2026-12-02 10:05:42
++++ b/mods/agents/main.js	2026-12-02 10:08:33
+@@ -92,6 +92,7 @@
+     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
+     if (!this.pendingPins.length) localStorage.removeItem("pins");
+     this.migratingPins = new Set();
++    try { this.sectionFolded = JSON.parse(localStorage.getItem("section.folded") ?? "false") === true; } catch { this.sectionFolded = false; }
+     cx.timer.every(30000, (cx) => cx.notify());
+   }
+ 
+@@ -219,10 +220,45 @@
+     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+   }
+ 
++  // Folds the list away (collapsible-sidebar-sections): its block shrinks to the header.
++  foldSection(cx) {
++    this.sectionFolded = !this.sectionFolded;
++    localStorage.setItem("section.folded", JSON.stringify(this.sectionFolded));
++    cx.notify();
++  }
++
++  // Sizes the block to the fold: the header's height while folded, the size it had before once
++  // unfolded. Checked on every draw: the layout comes back unfolded at start and when it reloads.
++  // The rail shows every list, folded or not. Returns whether the list is folded away.
++  syncSection(collapsed) {
++    const id = "agents", head = 42;
++    const fold = this.sectionFolded && !collapsed;
++    const node = find(layout(), id);
++    if (!node) return fold;
++    if (fold && node.size?.px !== head) {
++      this.sectionSize = node.size;
++      run("layout.resize", { id, px: head });
++    } else if (!fold && this.sectionShrunk) {
++      run("layout.resize", { id, ...(this.sectionSize ?? { weight: 1 }) });
++    }
++    this.sectionShrunk = fold;
++    return fold;
++  }
++
++  // The list's title: clicking it folds the list; the chevron says which way.
++  sectionTitle(t, text) {
++    return h_flex().id("section-fold").flex_1().min_w(0).h_full().gap(5).items_center().cursor_pointer()
++      .hover((s) => s.text_color(t.foreground))
++      .on_click((_e, cx) => this.foldSection(cx))
++      .child(text)
++      .child(svg(`mods/workspace-chrome/chevron-${this.sectionFolded ? "right" : "down"}.svg`).size(11).flex_none());
++  }
++
+   render(cx) {
+     const t = theme();
+     if (props()?.sortMenu) return this.sortMenu(t);
+     const collapsed = narrow();
++    const hideList = this.syncSection(collapsed);
+     const sort = sortOf();
+     let list = agents();
+     this.listed = new Map(list.map((a) => [a.address, a.status]));
+@@ -436,7 +472,7 @@
+             .flex_none()
+             .items_center()
+             .justify_between()
+-            .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
++            .child(this.sectionTitle(t, "Agents").text_size(11.5).font_medium().text_color(t.dim))
+             .child(
+               div()
+                 .id("ag-sort")
+@@ -449,10 +485,10 @@
+             ),
+         ),
+       )
+-      .when(list.length === 0 && !collapsed, (el) =>
++      .when(list.length === 0 && !collapsed && !hideList, (el) =>
+         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
+       )
+-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
++      .when(!hideList, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows)))
+       .when(collapsed, (el) =>
+         el.child(
+           h_flex()
+diff -ru -U1 a/mods/spaces/main.js b/mods/spaces/main.js
+--- a/mods/spaces/main.js	2026-12-02 10:05:42
++++ b/mods/spaces/main.js	2026-12-02 10:08:33
+@@ -104,2 +104,3 @@
+     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
++    try { this.sectionFolded = JSON.parse(localStorage.getItem("section.folded") ?? "false") === true; } catch { this.sectionFolded = false; }
+     this.refreshMachines(cx);
+@@ -537,2 +538,36 @@
+ 
++  // Folds the list away (collapsible-sidebar-sections): its block shrinks to the header.
++  foldSection(cx) {
++    this.sectionFolded = !this.sectionFolded;
++    localStorage.setItem("section.folded", JSON.stringify(this.sectionFolded));
++    cx.notify();
++  }
++
++  // Sizes the block to the fold: the header's height while folded, the size it had before once
++  // unfolded. Checked on every draw: the layout comes back unfolded at start and when it reloads.
++  // The rail shows every list, folded or not. Returns whether the list is folded away.
++  syncSection(collapsed) {
++    const id = "spaces", head = 31;
++    const fold = this.sectionFolded && !collapsed;
++    const node = find(layout(), id);
++    if (!node) return fold;
++    if (fold && node.size?.px !== head) {
++      this.sectionSize = node.size;
++      run("layout.resize", { id, px: head });
++    } else if (!fold && this.sectionShrunk) {
++      run("layout.resize", { id, ...(this.sectionSize ?? { weight: 1 }) });
++    }
++    this.sectionShrunk = fold;
++    return fold;
++  }
++
++  // The list's title: clicking it folds the list; the chevron says which way.
++  sectionTitle(t, text) {
++    return h_flex().id("section-fold").flex_1().min_w(0).h_full().gap(5).items_center().cursor_pointer()
++      .hover((s) => s.text_color(t.foreground))
++      .on_click((_e, cx) => this.foldSection(cx))
++      .child(text)
++      .child(svg(`mods/workspace-chrome/chevron-${this.sectionFolded ? "right" : "down"}.svg`).size(11).flex_none());
++  }
++
+   render() {
+@@ -540,2 +575,3 @@
+     const collapsed = narrow();
++    const hideList = this.syncSection(collapsed);
+     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+@@ -563,3 +599,3 @@
+         .when(collapsed, el => el.pl(0).pr(0).justify_center())
+-        .when(!collapsed, el => el.child("Spaces"))
++        .when(!collapsed, el => el.child(this.sectionTitle(t, "Spaces")))
+         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+@@ -570,3 +606,3 @@
+         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+-        .children(list));
++        .children(list).when(hideList, (el) => el.hidden()));
+   }

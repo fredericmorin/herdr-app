@@ -8,13 +8,13 @@
 // Props { message } fill in the first message (the issue board's Start).
 // The Plan mode checkbox starts Claude with `--permission-mode plan`; props { plan } tick or untick it,
 // and props { worktree } the New worktree box (the Board's Fix CI: false, the session's own checkout).
+// Plan mode also adds PLAN_ASK to a non-empty message; the dialog shows it under the message box.
 // Without those props, New worktree and Plan mode start from projects.json's defaults for the
 // target's repo (`board_start` for a Board start, i.e. props { ref }; `new_session` otherwise), else worktree on and
 // plan on for the Board, off otherwise. A box clicked before projects.json is read keeps the click.
 // The Model and Effort rows add `--model` / `--effort`; Default adds neither. Props { model, effort } pick them
 // (the Board: the ticket's model/ and effort/ labels); a value not in the lists gets a chip of its own.
-// Props { started, ref }: on Start (not Cancel), shared state `started` gets { plan, at, ref } so the opener can react;
-// with ref (the Board) and Plan mode ticked, the message also asks Claude to ask clarifying questions first.
+// Props { started, ref }: on Start (not Cancel), shared state `started` gets { plan, at, ref } so the opener can react.
 // Props { label: "k=v" } put that label on the session's terminal (the Board finds a card's session by it).
 // The branch is required for a worktree; `claude -p` suggests one from the prompt while it's
 // typed (<user>_<words_with_underscores>, user from `whoami`), until the branch is edited by hand.
@@ -49,7 +49,7 @@ const MODELS = ["fable", "opus", "sonnet", "haiku"];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const withOwn = (list, value) => (!value || list.includes(value) ? list : [...list, value]);
 
-// Added to a Board start's message when Plan mode is ticked.
+// Added to the first message when Plan mode is ticked.
 const PLAN_ASK = "Before doing this, ask important clarifying questions to understand my goals.";
 
 // projects.json allows // and /* */ comments: blank them outside strings, keeping line numbers for errors.
@@ -216,8 +216,8 @@ export default class ClaudeNew extends View {
     const p = props();
     closeOverlay(p.overlay);
     if (p.started) setShared(p.started, { plan: this.plan, at: Date.now(), ref: p.ref });
-    // A Board start in Plan mode asks before planning.
-    if (p.ref && this.plan) prompt = `${prompt}\n\n${PLAN_ASK}`.trim();
+    // Plan mode asks before planning.
+    if (this.plan && prompt) prompt = `${prompt}\n\n${PLAN_ASK}`;
     // `--` keeps a prompt that starts with "-" from being read as an option, so options go before it.
     // Another machine's space has no claude.sh (nor a projects.json of its own): plain claude there.
     const launcher = this.on ? "claude" : `${appHome()}/mods/claude-new/claude.sh`;
@@ -264,6 +264,8 @@ export default class ClaudeNew extends View {
       .child(div().flex().items_stretch().gap(16)
         .child(v_flex().flex_1().min_w(0).gap(8)
           .child(d.field(t, "message"))
+          .when(this.plan && this.input.value().trim() !== "",
+            (el) => el.child(div().px(10).text_size(11.5).text_color(t.dim).child(`+ ${PLAN_ASK}`)))
           .child(h_flex().gap(12)
             .child(d.checkbox(t, "worktree", this.worktree, "New worktree", () => this.toggleWorktree()))
             .child(d.checkbox(t, "plan", this.plan, "Plan mode", () => this.togglePlan())))

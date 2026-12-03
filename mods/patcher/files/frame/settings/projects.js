@@ -1,7 +1,7 @@
 // Settings → Projects: edits ~/.config/herdr-app/projects.json, the per-project settings read by the
 // patched worktree dialog (worktrees), claude-new (board_start, new_session, board.claudeConfig), the
-// Board (board), the status hub's PR badges (github) and the sidebar's GitLab and Linear inbox (inbox,
-// top level only). mods/patcher installs it from mods/patcher/files/ beside the Settings screen; its
+// Board (board), the status hub's PR badges (github) and the sidebar's GitLab, GitHub and Linear inbox
+// (inbox, per project only). mods/patcher installs it from mods/patcher/files/ beside the Settings screen; its
 // settings-projects patch hooks it in. Every setting here is also in REFERENCE in mods/patcher/projects.js:
 // keep both in step. Each change is written at once (no Save step), like the rest of Settings: the
 // reference block at the top stays as it is, and the rest is rewritten as plain JSON (hand comments
@@ -44,12 +44,15 @@ const SESSION_FLAGS = [
   { group: "new_session", name: "plan", title: "New session: Plan mode",
     about: "Cmd+Shift+N and New worktree start the Claude session in Plan mode.", builtIn: false },
 ];
-// Read by mods/inbox from the top level only, so they're shown on Defaults alone.
+// The sidebar inbox's sources, read by mods/inbox from each project only, so they're shown on project
+// pages alone. The inbox shows once any project turns one on.
 const INBOX = [
-  { group: "inbox", name: "enabled", title: "Inbox",
-    about: "The sidebar's list of GitLab MRs waiting on you. Off hides it and stops its GitLab and Linear calls.", builtIn: false },
+  { group: "inbox", name: "gitlab", title: "GitLab",
+    about: "To-dos and MR activity waiting on you in this repo's GitLab project (its remotes). Done marks the to-dos done on GitLab.", builtIn: false },
+  { group: "inbox", name: "github", title: "GitHub",
+    about: "Your unread GitHub notifications in this repo (its github.com remotes), as the GitHub card's account. Done marks them done on GitHub.", builtIn: false },
   { group: "inbox", name: "linear", title: "Linear notifications",
-    about: "Adds your unread Linear assignments, mentions, comments and unblocked issues (sign in from the Board). Done marks them read on Linear.", builtIn: false },
+    about: "Your unread Linear assignments, mentions, comments and unblocked issues, from every team (sign in from the Board). On in any project turns it on. Done marks them read on Linear.", builtIn: false },
 ];
 const GROUPS = ["worktrees", "board_start", "new_session", "board", "github", "inbox"];
 const TRACKERS = [[null, "None"], ["vikunja", "Vikunja"], ["linear", "Linear"]];
@@ -529,6 +532,7 @@ export class ProjectsSection {
     if (tracker === "vikunja" || tracker === "linear") out.push(`a ${tracker === "vikunja" ? "Vikunja" : "Linear"} board`);
     if (tracker === "?") out.push("a board (not understood)");
     if (has("github", "account")) out.push("GitHub account");
+    if (isObject(p?.inbox) && Object.keys(p.inbox).length) out.push("inbox sources");
     return out;
   }
 
@@ -856,7 +860,7 @@ export class ProjectsSection {
     page.child(this.card(t, "Claude sessions", [key && this.claudeConfig(t, key, p), ...SESSION_FLAGS.map((f) => this.flag(t, key, scope, f))]));
     if (key) page.child(this.card(t, "Board", this.board(t, key, p)));
     page.child(this.card(t, "GitHub", [this.github(t, key, scope)]));
-    if (!key) page.child(this.card(t, "Inbox", INBOX.map((f) => this.flag(t, key, scope, f))));
+    if (key) page.child(this.card(t, "Inbox", INBOX.map((f) => this.flag(t, key, scope, f))));
     return page.child(div().h(12));
   }
 }

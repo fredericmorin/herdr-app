@@ -17,10 +17,6 @@ const REFERENCE = `${START}
 //   "new_session": { ... },
 //   "github": { "account": "my-login" },       // the gh account the PR badges use (gh auth status lists them);
 //                                              // default gh's active account. Never falls back to another one
-//   "inbox": { "enabled": true },              // the GitLab inbox in the sidebar (mods/inbox); default off:
-//                                              // its block is hidden and it doesn't ask GitLab (top level only)
-//                                              // "linear": true adds your unread Linear assignments, mentions,
-//                                              // comments and unblocked issues (signed in from the Board); default off
 //   "projects": {
 //     "~/code/app": {                          // the repo's main checkout (absolute or ~/)
 //       "worktrees": {                         // New worktree, in this repo
@@ -47,7 +43,15 @@ const REFERENCE = `${START}
 //                                                           // Claude sessions Herdr starts in this repo (Board Start, Cmd+Shift+N,
 //                                                           // New worktree, forks, the + menu) get it as CLAUDE_CONFIG_DIR.
 //                                                           // Alone, "board": { "claudeConfig": … } sets that with no Board
-//       "github": { "account": "my-login" }                 // this repo's gh account (its worktrees too); default: top-level
+//       "github": { "account": "my-login" },                // this repo's gh account (its worktrees too); default: top-level
+//       "inbox": { "gitlab": true, "github": true, "linear": true }
+//                                                           // what this repo adds to the sidebar inbox (mods/inbox), each
+//                                                           // off by default; the inbox shows once any project turns one on:
+//                                                           //   gitlab: to-dos and MR activity of its GitLab remote's project
+//                                                           //   github: your unread notifications in its github.com remote,
+//                                                           //           as its github account (above)
+//                                                           //   linear: your unread Linear assignments, mentions, comments and
+//                                                           //           unblocked issues, every team (signed in from the Board)
 //     }
 //   }
 // }

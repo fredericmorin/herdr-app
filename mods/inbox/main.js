@@ -5,16 +5,23 @@ import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, 
 // Its block in my-main's sidebar (mods/patcher/patches/sidebar-inbox.patch): hidden while turned off.
 const BLOCK = "inbox";
 const REFRESH_MS = 120000;
-// Where rows come from: inbox.py's command for each, the key its last result is kept under, how
-// long a fetch may take, and the glyph (in the brand's color) that marks its rows. GitLab's first
-// fetch reads every recent MR's discussions; later ones only the MRs that changed. Linear is on only
-// with projects.json's "inbox": { "linear": true }.
+// A GitLab row's host, which its Done goes to.
+const hostOf = (url) => /^https?:\/\/([^/]+)/.exec(url)?.[1] ?? "";
+// Where rows come from: inbox.py's arguments for each (`args`: its fetch, from the settings;
+// `done`: before the ids, for a row's Done), the key its last result is kept under, how long a
+// fetch may take, and the glyph that marks its rows (in the brand's color; GitHub's mark is black,
+// so it takes the text's). GitLab's first fetch reads every recent MR's discussions; later ones
+// only the MRs that changed.
 const SOURCES = {
-  gitlab: { name: "GitLab", args: [], done: "done", key: "inbox.data", timeout: 300000,
-    icon: "mods/inbox/gitlab.svg", color: "#fc6d26" },
-  linear: { name: "Linear", args: ["linear"], done: "linear-read", key: "inbox.linear", timeout: 60000,
-    icon: "mods/inbox/linear.svg", color: "#5e6ad2" },
+  gitlab: { name: "GitLab", key: "inbox.data", timeout: 300000, icon: "mods/inbox/gitlab.svg", color: "#fc6d26",
+    args: (c) => ["fetch", ...c.gitlab], done: (item) => ["done", hostOf(item.url)], doneTip: "Done (also on GitLab)" },
+  github: { name: "GitHub", key: "inbox.github", timeout: 60000, icon: "mods/inbox/github.svg", color: null,
+    args: (c) => ["github", ...c.github.flat()], done: (item) => ["github-done", item.account], doneTip: "Done (also on GitHub)" },
+  linear: { name: "Linear", key: "inbox.linear", timeout: 60000, icon: "mods/inbox/linear.svg", color: "#5e6ad2",
+    args: () => ["linear"], done: () => ["linear-read"], doneTip: "Done (also read on Linear)" },
 };
+// What projects.json turns on (see setting()): none until it's read.
+const NO_SOURCES = { gitlab: [], github: [], linear: false };
 const READ_KEY = "inbox.read";
 const OLDER_KEY = "inbox.older-open";
 const DRAFTS_KEY = "inbox.drafts-open";
@@ -35,6 +42,22 @@ const LABELS = {
   marked: "to-do",
 };
 const PLURALS = { comment: "comments", reply: "replies" };
+// Why GitHub notified you (a notification's `reason`), as a row's second line says it.
+const GITHUB_REASONS = {
+  review_requested: "review requested",
+  approval_requested: "approval requested",
+  mention: "mentioned",
+  team_mention: "team mentioned",
+  assign: "assigned",
+  author: "your thread",
+  comment: "thread you're in",
+  ci_activity: "CI",
+  state_change: "state changed",
+  subscribed: "watching",
+  manual: "subscribed",
+  security_alert: "security alert",
+  invitation: "invited",
+};
 
 const label = (action) => LABELS[action] ?? action.replaceAll("_", " ");
 
@@ -102,10 +125,10 @@ function parse(result) {
 export default class Inbox extends View {
   init(_props, cx) {
     // Per source (SOURCES): its last result, its last error, whether a fetch is running.
-    this.data = { gitlab: load(SOURCES.gitlab.key, null), linear: load(SOURCES.linear.key, null) };
+    this.data = Object.fromEntries(Object.entries(SOURCES).map(([source, { key }]) => [source, load(key, null)]));
     this.errors = {};
     this.loading = {};
-    this.linearOn = false;
+    this.config = NO_SOURCES;
     // Read state: `seen[url]` is the newest activity you've seen there; anything before
     // `baseline` (the first run) counts as seen. `done[url]`: the row is hidden until
     // something newer happens there.
@@ -152,33 +175,44 @@ export default class Inbox extends View {
     });
   }
 
-  // projects.json's top-level "inbox": { "enabled": true } turns it on and "linear": true adds
-  // Linear; both off by default. A file that doesn't parse keeps the last settings.
+  // A project's "inbox": { "gitlab": true, "github": true, "linear": true } in projects.json adds
+  // that source for its repo (key: the folder as written there). GitLab and GitHub read only the
+  // projects its remotes point at, GitHub as the repo's github.account, else the top level's, else
+  // gh's active one ("-"). Linear is one account: on when any project turns it on. All off by
+  // default. A file that doesn't parse keeps the last settings.
   async setting() {
     try {
       const raw = await readTextFile(`${appHome()}/projects.json`);
-      if (raw === null) return { enabled: false, linear: false };
-      const inbox = JSON.parse(uncomment(raw))?.inbox;
-      return { enabled: inbox?.enabled === true, linear: inbox?.linear === true };
+      if (raw === null) return NO_SOURCES;
+      const file = JSON.parse(uncomment(raw)) ?? {};
+      const projects = Object.entries(file.projects ?? {});
+      const on = (name) => projects.filter(([, p]) => p?.inbox?.[name] === true);
+      return {
+        gitlab: on("gitlab").map(([key]) => key),
+        github: on("github").map(([key, p]) => [key, String(p.github?.account ?? file.github?.account ?? "-")]),
+        linear: on("linear").length > 0,
+      };
     } catch {
-      return { enabled: this.enabled ?? false, linear: this.linearOn };
+      return this.config;
     }
   }
 
-  // Off: its block hidden, no GitLab or Linear calls, no badge or toasts. On: shown and fetched at once.
-  apply({ enabled, linear }, cx) {
-    if (enabled === this.enabled && linear === this.linearOn) return;
+  // On while any project turns a source on. Off: its block hidden, no calls, no badge or toasts. Any
+  // change: shown and fetched at once.
+  apply(config, cx) {
+    if (this.enabled !== undefined && JSON.stringify(config) === JSON.stringify(this.config)) return;
+    this.config = config;
+    const enabled = this.sources().length > 0;
     if (enabled !== this.enabled) run(enabled ? "layout.show" : "layout.hide", { id: BLOCK });
     this.enabled = enabled;
-    this.linearOn = linear;
     this.syncBadge();
     if (enabled) this.refresh(cx);
     cx.notify();
   }
 
-  // The sources asked and listed: GitLab whenever the inbox is on, Linear too when it's turned on.
+  // The sources asked and listed: those a project turns on.
   sources() {
-    return this.linearOn ? ["gitlab", "linear"] : ["gitlab"];
+    return Object.keys(SOURCES).filter((s) => (s === "linear" ? this.config.linear : this.config[s].length > 0));
   }
 
   // Another copy of this mod may have marked things read: always start from what's stored.
@@ -203,6 +237,10 @@ export default class Inbox extends View {
   }
 
   summary(item) {
+    // GitHub says why it notified you, not who: the reasons, newest first.
+    if (sourceOf(item) === "github") {
+      return [...new Set(item.todos.map((t) => GITHUB_REASONS[t.action] ?? t.action.replaceAll("_", " ")))].join(", ");
+    }
     // Linear words each notification already ("Ana commented: …", "Assigned by Ana"): the newest one.
     if (sourceOf(item) === "linear") {
       if (item.todos.length === 0) return "";
@@ -230,7 +268,8 @@ export default class Inbox extends View {
   // Each source fetches on its own: a slow or failing one doesn't hold up or wipe the other's rows.
   fetch(source, cx) {
     if (this.loading[source] || !this.script || !this.enabled) return;
-    const { args, key, timeout } = SOURCES[source];
+    const { key, timeout } = SOURCES[source];
+    const args = SOURCES[source].args(this.config);
     this.loading[source] = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -250,6 +289,10 @@ export default class Inbox extends View {
       this.loading[source] = false;
       this.syncBadge();
       cx.notify();
+      // projects.json changed while it ran: ask again for what it says now.
+      if (this.sources().includes(source) && JSON.stringify(SOURCES[source].args(this.config)) !== JSON.stringify(args)) {
+        this.fetch(source, cx);
+      }
     });
   }
 
@@ -297,7 +340,7 @@ export default class Inbox extends View {
   }
 
   // Read, hidden until something new happens there, and its to-dos done on GitLab (its
-  // notifications read on Linear).
+  // notifications done on GitHub, read on Linear).
   async markDone(item, cx) {
     this.markSeen([item], cx);
     this.read.done[item.url] = this.read.seen[item.url];
@@ -313,7 +356,7 @@ export default class Inbox extends View {
     save(key, data);
     cx.notify();
     try {
-      const out = parse(await exec("python3", ["-B", this.script, done, ...ids], { timeout: 30000 }));
+      const out = parse(await exec("python3", ["-B", this.script, ...done(item), ...ids], { timeout: 30000 }));
       if (out.error) throw new Error(out.error);
     } catch (e) {
       if (stored) stored.todos = item.todos;
@@ -363,7 +406,7 @@ export default class Inbox extends View {
               .when(strong, (el) => el.bg(t.accent))
               .when(!strong, (el) => el.border(1).border_color(t.dim)),
           )
-          .child(svg(icon).size(12).flex_none().text_color(color))
+          .child(svg(icon).size(12).flex_none().text_color(color ?? t.muted))
           .child(div().flex_none().text_size(11.5).text_color(strong ? t.muted : t.dim).child(item.ref))
           .child(
             div()
@@ -400,7 +443,7 @@ export default class Inbox extends View {
       .rounded(4)
       .text_color(t.dim)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .tooltip(item.todos.length === 0 ? "Done" : sourceOf(item) === "linear" ? "Done (also read on Linear)" : "Done (also on GitLab)")
+      .tooltip(item.todos.length === 0 ? "Done" : SOURCES[sourceOf(item)].doneTip)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -527,10 +570,13 @@ export default class Inbox extends View {
     const collapsed = narrow();
     const hideList = this.syncSection(collapsed);
     if (collapsed) return this.rail(t, items, count);
-    const errors = this.sources().filter((s) => this.errors[s]);
-    const gitlab = this.data.gitlab;
-    const empty = gitlab && items.length === 0 && errors.length === 0;
-    const fetchedAt = gitlab?.fetched_at ? Date.parse(gitlab.fetched_at) : 0;
+    const sources = this.sources();
+    const errors = sources.filter((s) => this.errors[s]);
+    const loading = sources.some((s) => !this.data[s] && !this.errors[s]);
+    const empty = !loading && items.length === 0 && errors.length === 0;
+    // The oldest of the sources' last fetches.
+    const fetched = sources.map((s) => Date.parse(this.data[s]?.fetched_at ?? "")).filter((at) => at > 0);
+    const fetchedAt = fetched.length ? Math.min(...fetched) : 0;
     return v_flex()
       .size_full()
       .min_h(0)
@@ -589,7 +635,7 @@ export default class Inbox extends View {
         ),
       )
       .when(empty && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing waiting on you.")))
-      .when(!gitlab && !this.errors.gitlab && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
+      .when(loading && !hideList, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Loading…")))
       .when(!hideList, (el) =>
         el.child(
           v_flex()

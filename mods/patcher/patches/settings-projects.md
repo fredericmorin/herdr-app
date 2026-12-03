@@ -42,7 +42,9 @@ Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to`
     run gh as: *Default (…)* or one of gh's github.com logins (`gh auth status --hostname github.com
     --json hosts`, read once per opening). *Default* shows the top-level account for a project, else
     gh's active one. A set account gh isn't logged in as gets its own `(not logged in)` choice.
-  - Inbox (Defaults only): *Inbox* and *Linear notifications*.
+  - Inbox (projects only): *GitLab*, *GitHub* and *Linear notifications*, the sources this repo adds to
+    the sidebar inbox (`inbox.gitlab`, `inbox.github`, `inbox.linear`). The inbox shows once any project
+    turns one on; there's no top-level switch.
 - Yes/no settings are `Default (on|off)` / `On` / `Off`. *Default* removes the key. Its label shows what
   is inherited: the top-level value for a project, else the reader's built-in.
 - Every change is written at once, in order, with a compare-and-swap write that re-reads and retries

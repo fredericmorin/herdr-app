@@ -1,6 +1,6 @@
 # sidebar-inbox
 
-Shows the `inbox` mod (GitLab: what's waiting on you) in `my-main`'s sidebar, under the
+Shows the `inbox` mod (GitLab, GitHub and Linear: what's waiting on you) in `my-main`'s sidebar, under the
 agents list.
 
 Made on top of: `use-patched-copies`. Its hunk has the base's `"mod": "my-agents"` line as
@@ -15,14 +15,15 @@ context (it changes no line of the base).
   rail, the mod draws an icon with the unread count instead of the list (it reads the
   `sidebar` block's width, as `my-spaces` does).
 - Depends on `mods/inbox` (our own mod: `main.js` draws it, `inbox.py` asks GitLab through
-  `glab`, and Linear through the Board's `linear-mcp.mjs` when `"linear": true` is in the
-  same `inbox` object). Its `mod.json` stays `"place": "none"`: this block is the only place
-  it shows.
-- It's off unless `"inbox": { "enabled": true }` is at the top of `projects.json` (Settings →
-  Projects → Defaults → Inbox). While off, the mod hides this block by its id (`layout.hide
-  inbox`, which lasts until the app quits, not written to the layout) and doesn't ask GitLab.
-  The block is always in the layout so the mod starts at launch, reads the setting, and
-  shows the block when it's on.
+  `glab`, GitHub through `gh`, and Linear through the Board's `linear-mcp.mjs`). Its sources
+  are set per project in `projects.json`: `"inbox": { "gitlab": true, "github": true,
+  "linear": true }` in a project reads that repo's GitLab project and github.com repo (from its
+  remotes) and turns on Linear. Its `mod.json` stays `"place": "none"`: this block is the only
+  place it shows.
+- It's off until a project turns a source on (Settings → Projects → a project → Inbox). While
+  off, the mod hides this block by its id (`layout.hide inbox`, which lasts until the app
+  quits, not written to the layout) and asks nothing. The block is always in the layout so the
+  mod starts at launch, reads the settings, and shows the block when one is on.
 
 ## What it expects from Herdr's original
 
@@ -36,8 +37,9 @@ context (it changes no line of the base).
 ## How to check it works
 
 1. `grep -n '"inbox"' ~/.config/herdr-app/layouts/my-main.json`: the block is there.
-2. Without an `inbox` key in `projects.json`, the sidebar shows no inbox.
-3. Set `"inbox": { "enabled": true }`: within a second an "Inbox" list shows under the agents
-   (it says "Loading…" until the first fetch ends, then lists GitLab to-dos and replies).
+2. With no project's `inbox` turning a source on in `projects.json`, the sidebar shows no inbox.
+3. Set `"inbox": { "gitlab": true }` in a project with a GitLab remote: within a second an "Inbox"
+   list shows under the agents (it says "Loading…" until the first fetch ends, then lists that
+   project's GitLab to-dos and replies).
 4. Collapse the sidebar (the brand bar's button): the list turns into an inbox icon.
-5. Remove the key again: the block goes within a second and the Dock badge clears.
+5. Turn it off again: the block goes within a second and the Dock badge clears.

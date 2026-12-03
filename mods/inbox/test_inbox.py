@@ -246,5 +246,100 @@ class LinearItemsTest(unittest.TestCase):
         self.assertEqual([[t["id"] for t in i["todos"]] for i in items], [["n3"]])
 
 
+class RemotesTest(unittest.TestCase):
+    def test_gitlab_project(self):
+        self.assertEqual(
+            inbox.gitlab_project("git@gitlab.com:flaresystems/pyro.git\n"),
+            ("gitlab.com", "flaresystems/pyro"),
+        )
+        self.assertEqual(
+            inbox.gitlab_project("https://GitLab.example.com/a/b/c"),
+            ("gitlab.example.com", "a/b/c"),
+        )
+        self.assertEqual(
+            inbox.gitlab_project("ssh://git@gitlab.com:2222/group/repo.git"),
+            ("gitlab.com", "group/repo"),
+        )
+        self.assertIsNone(inbox.gitlab_project("git@github.com:me/repo.git"))
+        self.assertIsNone(inbox.gitlab_project("/some/local/path"))
+
+    def test_github_repository(self):
+        self.assertEqual(inbox.github_repository("git@github.com:me/repo.git"), "me/repo")
+        self.assertEqual(inbox.github_repository("https://github.com/me/my.repo/"), "me/my.repo")
+        self.assertIsNone(inbox.github_repository("git@gitlab.com:me/repo.git"))
+        self.assertIsNone(inbox.github_repository("https://github.com/me/repo/extra"))
+
+
+class InProjectsTest(unittest.TestCase):
+    def test_only_the_given_projects_case_ignored(self):
+        other = {**merge_request(2), "references": {"full": "group/other!2"}}
+        theirs = {**todo(11, "u7"), "project": {"path_with_namespace": "group/other"}}
+        todos, mrs = inbox.in_projects(
+            {"group/repo"},
+            [{**todo(10, "u1"), "project": {"path_with_namespace": "Group/Repo"}}, theirs],
+            {"u1": merge_request(1), "u2": other},
+        )
+        self.assertEqual([t["id"] for t in todos], [10])
+        self.assertEqual(sorted(mrs), ["u1"])
+
+
+REPO = {"full_name": "me/repo", "html_url": "https://github.com/me/repo"}
+
+
+def github_notification(nid, kind, url, at, reason="subscribed", title="Fix it"):
+    return {
+        "id": nid,
+        "reason": reason,
+        "updated_at": at,
+        "repository": REPO,
+        "subject": {"type": kind, "url": url, "title": title},
+    }
+
+
+class GithubItemsTest(unittest.TestCase):
+    def test_one_row_per_page(self):
+        api = "https://api.github.com/repos/me/repo"
+        items = inbox.github_items(
+            [
+                github_notification("1", "PullRequest", f"{api}/pulls/12", T2, "review_requested"),
+                github_notification("2", "Issue", f"{api}/issues/7", T1, "mention"),
+                github_notification("3", "CheckSuite", None, T3, "ci_activity", "CI failed"),
+                github_notification("4", "CheckSuite", None, T1, "ci_activity", "CI failed"),
+                github_notification("5", "Commit", f"{api}/commits/0123456789abcdef", T1),
+                github_notification("6", "Release", f"{api}/releases/99", T1),
+            ],
+            "me",
+        )
+        by_url = {i["url"]: i for i in items}
+        self.assertEqual(
+            {url: i["ref"] for url, i in by_url.items()},
+            {
+                "https://github.com/me/repo/pull/12": "#12",
+                "https://github.com/me/repo/issues/7": "#7",
+                "https://github.com/me/repo/actions": "CI",
+                "https://github.com/me/repo/commit/0123456789abcdef": "01234567",
+                "https://github.com/me/repo/releases": "release",
+            },
+        )
+        self.assertEqual(
+            by_url["https://github.com/me/repo/pull/12"],
+            {
+                "source": "github",
+                "account": "me",
+                "url": "https://github.com/me/repo/pull/12",
+                "ref": "#12",
+                "project": "me/repo",
+                "title": "Fix it",
+                "draft": False,
+                "todos": [{"id": "1", "action": "review_requested", "at": T2}],
+                "events": [],
+                "open_threads": 0,
+            },
+        )
+        self.assertEqual(
+            [t["id"] for t in by_url["https://github.com/me/repo/actions"]["todos"]], ["3", "4"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

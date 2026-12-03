@@ -69,6 +69,9 @@
     "cmd-b": "keybind.board",
     "cmd-n": "keybind.new"
   },
+  "mod:claude-context": {
+    "cmd-s": "claude-context.save"
+  },
   "terminal": {
     "cmd-f": "terminal.search",
     "cmd-a": "terminal.select_all",

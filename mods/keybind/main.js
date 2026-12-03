@@ -11,6 +11,7 @@
 // `keybind.board` skips it too: it shows the focused space's Board tab (a tab with an issue-board
 // pane), made if the space has none, with props { space } so it shows that space's board.
 // The tab bar's Board button and the status bar's ticket run it.
+// `keybind.context` does the same for the space's Context tab (mods/claude-context), the tab bar's Context button.
 // Draws nothing: it floats in my-main (patcher's keybind-float) so it's always loaded.
 
 import { View, div } from "gpui-kit";
@@ -69,13 +70,14 @@ function cyclePane(step) {
   run("pane.focus", { pane: target.pane });
 }
 
-function openBoard() {
+// Selects the focused space's tab with a `mod` pane, or makes one named `name` with props { space }.
+function openSpaceTab(mod, name) {
   const space = spaces().find((s) => s.id === focused()?.space);
   if (!space) return;
   const tabs = new Set(space.tabs.map((t) => t.id));
-  const board = panes().find((p) => p.mod === "issue-board" && tabs.has(p.tab));
-  if (board) run("tab.select", { id: board.tab });
-  else run("tab.new", { space: space.id, name: "Board", mod: "issue-board", props: { space: space.id } });
+  const found = panes().find((p) => p.mod === mod && tabs.has(p.tab));
+  if (found) run("tab.select", { id: found.tab });
+  else run("tab.new", { space: space.id, name, mod, props: { space: space.id } });
 }
 
 export default class Keybind extends View {
@@ -89,7 +91,11 @@ export default class Keybind extends View {
           continue;
         }
         if (name === "board") {
-          openBoard();
+          openSpaceTab("issue-board", "Board");
+          continue;
+        }
+        if (name === "context") {
+          openSpaceTab("claude-context", "Context");
           continue;
         }
         // Read on every press: binds.json edits apply at once and errors show when they matter.

@@ -35,7 +35,7 @@ value changed.
   turn ends in it (every place in that repo), when its machine comes back, when a local
   repo's `.git` changes (watched), and every 60 s while the window is in front.
 - Readers: my-spaces (step 3), worktree-sync (step 2), the hub's board logic and the
-  status bar (steps 4, 5).
+  status bar (steps 4, 5), claude-context (a space's checkout and main checkout).
 
 ### `status.worktrees`
 
@@ -48,7 +48,7 @@ value changed.
   is null when detached.
 - Updates after each `status.git` look at a place in that repo. Repos no space is in any
   more are dropped.
-- Readers: worktree-sync (step 2).
+- Readers: worktree-sync (step 2), claude-context (which skill runs were in this repo).
 
 ### `status.reviews`
 

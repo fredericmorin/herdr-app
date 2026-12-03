@@ -1,18 +1,20 @@
 // Settings → Projects: edits ~/.config/herdr-app/projects.json, the per-project settings read by the
-// patched worktree dialog (worktrees), claude-new (board_start, new_session), the Board (board), the
-// status hub's PR badges (github) and the sidebar's GitLab and Linear inbox (inbox, top level only).
-// mods/patcher installs it from mods/patcher/files/ beside the Settings screen; its settings-projects
-// patch hooks it in. Every setting here is also in REFERENCE in mods/patcher/projects.js: keep both in step.
-// Each change is written at once (no Save step), like the rest of Settings: the reference block at the
-// top stays as it is, and the rest is rewritten as plain JSON (hand comments below it are dropped).
+// patched worktree dialog (worktrees), claude-new (board_start, new_session, board.claudeConfig), the
+// Board (board), the status hub's PR badges (github) and the sidebar's GitLab and Linear inbox (inbox,
+// top level only). mods/patcher installs it from mods/patcher/files/ beside the Settings screen; its
+// settings-projects patch hooks it in. Every setting here is also in REFERENCE in mods/patcher/projects.js:
+// keep both in step. Each change is written at once (no Save step), like the rest of Settings: the
+// reference block at the top stays as it is, and the rest is rewritten as plain JSON (hand comments
+// below it are dropped).
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { appHome, home, exec, focused, spaces, readTextFile, writeTextFile, pickFolder, notify } from "herdr";
+import { appHome, home, exec, focused, spaces, shared, readTextFile, writeTextFile, pickFolder, notify } from "herdr";
 
 // The Board's Vikunja server (its default in mods/issue-board/main.js).
 const VIKUNJA = "https://todo.endor.one";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
+const FOLDER = "frame/settings/folder.svg";
 const CLEAR = "#00000000";
 
 // projects.json allows // and /* */ comments: blank them outside strings. Same as claude-new's
@@ -24,12 +26,15 @@ const BLOCK = /^\/\/ ---- Reference\b[^\n]*\n[\s\S]*?^\/\/ ---- End of reference
 const absolute = (path) => (path === "~" ? home() : path.startsWith("~/") ? `${home()}${path.slice(1)}` : path);
 const tilde = (path) => (path === home() ? "~" : path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path);
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const lower = (s) => String(s ?? "").trim().toLowerCase();
+// "a", "a and b", "a, b and c".
+const sentence = (words) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
 // The yes/no settings, at the top level (defaults) and in each project. `builtIn`: what the reader
 // does when neither sets it.
-const FLAGS = [
-  { group: "worktrees", name: "deleteBranch", title: "Delete branch on remove",
-    about: "Remove worktree also deletes the worktree's branch (git branch -D).", builtIn: false },
+const DELETE_BRANCH = { group: "worktrees", name: "deleteBranch", title: "Delete branch on remove",
+  about: "Remove worktree also deletes the worktree's branch (git branch -D).", builtIn: false };
+const SESSION_FLAGS = [
   { group: "board_start", name: "worktree", title: "Board Start: new worktree",
     about: "Start a ticket's Claude session in a new worktree.", builtIn: true },
   { group: "board_start", name: "plan", title: "Board Start: Plan mode",
@@ -143,6 +148,16 @@ async function ghAccounts() {
   return hosts.map((h) => ({ value: h.login, label: h.login, active: Boolean(h.active) }));
 }
 
+// The Claude Code config dirs on this computer (~/.claude*, with a settings.json or projects/), and
+// the app's own $CLAUDE_CONFIG_DIR: what claude.sh leaves sessions without a claudeConfig.
+async function claudeDirs() {
+  const script = 'printf "%s\\n" "${CLAUDE_CONFIG_DIR:-}"; for d in "$HOME"/.claude*/; do ' +
+    '{ [ -f "$d/settings.json" ] || [ -d "$d/projects" ]; } && printf "%s\\n" "${d%/}"; done; true';
+  const r = await exec("sh", ["-c", script]);
+  const [env, ...dirs] = (r.stdout ?? "").split("\n");
+  return { env: env.trim() || null, dirs: dirs.map((d) => d.trim()).filter(Boolean) };
+}
+
 // Drops empty groups ({}), at the top and in each project; an empty project stays (it was added).
 function prune(file) {
   for (const scope of [file, ...Object.values(isObject(file.projects) ? file.projects : {})]) {
@@ -152,7 +167,7 @@ function prune(file) {
 }
 
 export class ProjectsSection {
-  // host: the Settings view, for its heading/row/button helpers and settings.json (`person`).
+  // host: the Settings view, for its heading/button helpers and settings.json (`person`).
   constructor(host, cx) {
     this.host = host;
     this.raw = undefined;   // projects.json's text, null when missing, undefined until read
@@ -175,6 +190,7 @@ export class ProjectsSection {
       team: InputState.new({ placeholder: "Team key" }),
       url: InputState.new({ placeholder: "https://linear.app/…" }),
       title: InputState.new({ placeholder: "From the scope" }),
+      status: InputState.new({ placeholder: "Status name" }),
     };
     this.inputs.setup.set_auto_grow(2, 8);
     for (const [field, state] of Object.entries(this.inputs)) {
@@ -182,6 +198,7 @@ export class ProjectsSection {
       state.on("focus", (_e, cx) => { this.focus = field; cx.notify(); });
       state.on("blur", (_e, cx) => { if (this.focus === field) this.focus = ""; cx.notify(); });
     }
+    this.inputs.status.on("submit", (_e, cx) => this.addStatus(cx));
     this.reload(cx);
   }
 
@@ -284,14 +301,16 @@ export class ProjectsSection {
     }, cx);
   }
 
+  // Sets the board's tracker (undefined: none). claudeConfig sits beside it in "board": it stays.
   setBoard(key, board, cx) {
     this.draft = null;
     this.change((f) => {
       const s = ProjectsSection.scope(f, key);
-      // claudeConfig sits beside the tracker: picking a board keeps it.
       const kept = isObject(s.board) ? s.board.claudeConfig : undefined;
-      if (board === undefined) delete s.board;
-      else s.board = kept === undefined ? board : { ...board, claudeConfig: kept };
+      const next = { ...(board ?? {}) };
+      if (kept !== undefined) next.claudeConfig = kept;
+      if (Object.keys(next).length) s.board = next;
+      else delete s.board;
     }, cx);
   }
 
@@ -310,6 +329,7 @@ export class ProjectsSection {
     put("team", lin.team ?? "");
     put("url", lin.url ?? "");
     put("title", lin.title ?? "");
+    put("status", "");
     // Herdr's own folder for the repo (settings.json worktrees.directory), for the Folder row.
     const herdr = this.host.person?.worktrees?.directory ?? "~/.herdr/worktrees";
     this.defaultDir = `${herdr}/${(this.selected ?? "").split("/").pop() || "<repo>"}`;
@@ -317,7 +337,7 @@ export class ProjectsSection {
 
   // A text field changed: written at once (set_value's own echo is ignored).
   typed(field, cx) {
-    if (this.selected === null || this.file === null) return;
+    if (this.selected === null || this.file === null || field === "status") return;
     const value = this.inputs[field].value();
     if (value === this.shown[field]) return;
     this.shown[field] = value;
@@ -352,28 +372,34 @@ export class ProjectsSection {
     this.select(key, cx);
   }
 
-  // The board's tracker: "vikunja", "linear", null (none), or "?" (not understood). A draft wins.
-  trackerOf(p) {
-    if (this.draft?.key === this.selected) return this.draft.tracker;
+  // The board's tracker: "vikunja", "linear", null (none), or "?" (not understood). A draft wins,
+  // unless fileOnly.
+  trackerOf(p, fileOnly = false) {
+    if (!fileOnly && this.draft?.key === this.selected) return this.draft.tracker;
     const b = p?.board;
     if (b === undefined) return null;
     const names = isObject(b) ? Object.keys(b).filter((n) => n !== "claudeConfig") : [];
+    if (isObject(b) && !names.length) return null; // only claudeConfig: no Board
     if (names.length !== 1) return "?";
     if (names[0] === "vikunja") return Number.isInteger(b.vikunja) && b.vikunja > 0 ? "vikunja" : "?";
     if (names[0] === "linear") return isObject(b.linear) && this.linearOf(p, true).kind ? "linear" : "?";
     return "?";
   }
 
-  // The Linear board as { kind, team, url, title } (null where unset), the draft over the file's.
+  // The Linear board as { kind, team, url, title, order, hidden } (null or [] where unset), the draft
+  // over the file's.
   linearOf(p, fileOnly = false) {
     const cur = isObject(p?.board?.linear) ? p.board.linear : {};
     const kinds = KINDS.map(([k]) => k).filter((k) => cur[k] !== undefined && cur[k] !== false);
     const kind = kinds.length === 1 ? kinds[0] : null;
+    const names = (list) => (Array.isArray(list) ? list.filter((n) => typeof n === "string" && n.trim()) : []);
     const base = {
       kind,
       team: typeof cur.team === "string" ? cur.team : null,
       url: (kind === "project" || kind === "view") && typeof cur[kind] === "string" ? cur[kind] : null,
       title: typeof cur.title === "string" ? cur.title : null,
+      order: names(cur.order),
+      hidden: names(cur.hidden),
     };
     const d = !fileOnly && this.draft?.key === this.selected && this.draft.tracker === "linear" ? this.draft.linear : null;
     return d ? { ...base, ...d } : base;
@@ -394,6 +420,8 @@ export class ProjectsSection {
     if (lin.team) value.team = lin.team;
     value[lin.kind] = lin.kind === "mine" || lin.kind === "cycle" ? true : lin.url;
     if (lin.title) value.title = lin.title;
+    if (lin.order?.length) value.order = lin.order;
+    if (lin.hidden?.length) value.hidden = lin.hidden;
     this.setBoard(key, { linear: value }, cx);
     this.lookUp(cx);
   }
@@ -402,12 +430,57 @@ export class ProjectsSection {
     const p = this.projects()[this.selected];
     if (tracker === this.trackerOf(p)) return;
     if (tracker === null) this.setBoard(this.selected, undefined, cx);
-    else if (tracker === "linear") this.setLinear({ kind: "mine", team: null, url: null, title: null }, cx);
+    else if (tracker === "linear") this.setLinear({ kind: "mine", team: null, url: null, title: null, order: [], hidden: [] }, cx);
     else {
       this.draft = { key: this.selected, tracker };
       this.lookUp(cx);
     }
     cx.notify();
+  }
+
+  // Sets or removes (undefined) the repo's Claude Code config dir, board.claudeConfig.
+  setClaude(key, dir, cx) {
+    this.change((f) => {
+      const s = ProjectsSection.scope(f, key);
+      if (dir === undefined) {
+        if (isObject(s.board)) delete s.board.claudeConfig;
+        return;
+      }
+      if (!isObject(s.board)) s.board = {};
+      s.board.claudeConfig = dir;
+    }, cx);
+  }
+
+  // The Linear board's columns, as the order list with the hidden-only names after it:
+  // [{ name, hidden }]. Written back as order (all of them) and hidden.
+  columnsOf(lin) {
+    const names = [...lin.order];
+    for (const h of lin.hidden) if (!names.some((n) => lower(n) === lower(h))) names.push(h);
+    return names.map((name) => ({ name, hidden: lin.hidden.some((h) => lower(h) === lower(name)) }));
+  }
+
+  setColumns(lin, columns, cx) {
+    this.setLinear({ ...lin, order: columns.map((c) => c.name), hidden: columns.filter((c) => c.hidden).map((c) => c.name) }, cx);
+  }
+
+  addStatus(cx, name) {
+    const text = (name ?? this.inputs.status.value()).trim();
+    if (!text) return;
+    const lin = this.linearOf(this.projects()[this.selected]);
+    const columns = this.columnsOf(lin);
+    if (!columns.some((c) => lower(c.name) === lower(text))) this.setColumns(lin, [...columns, { name: text, hidden: false }], cx);
+    if (name === undefined) this.inputs.status.set_value("");
+    cx.notify();
+  }
+
+  // The column names the Board shows for this repo now (shared status.board), to add with one click.
+  boardColumns(key) {
+    const repo = absolute(key);
+    const all = shared("status.board") ?? {};
+    const keys = new Set(Object.values(all.spaces ?? {}).filter((s) => s?.repo === repo && s.key).map((s) => s.key));
+    const names = [];
+    for (const k of keys) for (const c of all.boards?.[k]?.columns ?? []) if (c?.title && !names.includes(c.title)) names.push(c.title);
+    return names;
   }
 
   // Fetches what the shown pickers list, once per Settings opening.
@@ -427,6 +500,7 @@ export class ProjectsSection {
       });
     };
     fetch("github", ghAccounts);
+    fetch("claude", claudeDirs);
     if (tracker === "vikunja") fetch(vikunjaList(p), () => vikunjaProjects(claudeOf(p)));
     if (tracker !== "linear") return;
     fetch("teams", async () => ((await linear("list_teams", { limit: 250 })).teams ?? [])
@@ -441,11 +515,28 @@ export class ProjectsSection {
         .filter((x) => linearUrl("view", x.url)).map((x) => ({ value: x.url, label: x.name })));
   }
 
+  // What a project sets itself, in words, for its header.
+  overrides(p) {
+    const has = (group, name) => isObject(p?.[group]) && p[group][name] !== undefined;
+    const out = [];
+    if (has("worktrees", "directory")) out.push("worktree folder");
+    if (has("worktrees", "setup")) out.push("setup script");
+    if (has("worktrees", "deleteBranch")) out.push("branch deletion");
+    if (has("board", "claudeConfig")) out.push("Claude config folder");
+    if (isObject(p?.board_start) && Object.keys(p.board_start).length) out.push("Board Start");
+    if (isObject(p?.new_session) && Object.keys(p.new_session).length) out.push("new sessions");
+    const tracker = this.trackerOf(p, true);
+    if (tracker === "vikunja" || tracker === "linear") out.push(`a ${tracker === "vikunja" ? "Vikunja" : "Linear"} board`);
+    if (tracker === "?") out.push("a board (not understood)");
+    if (has("github", "account")) out.push("GitHub account");
+    return out;
+  }
+
   // Pieces -----------------------------------------------------------------
 
   // One of a few choices, in the look of Settings' Appearance picker. value: the chosen one's key.
   segments(t, id, options, value, pick) {
-    return h_flex().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background).children(
+    return h_flex().flex_wrap().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background).children(
       options.map(([v, label], i) =>
         div().id(`${id}-${i}`).px(10).py(4).rounded(6).text_size(13).cursor_pointer()
           .when(value === v, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
@@ -461,13 +552,28 @@ export class ProjectsSection {
       .bg(t.background).text_size(13).text_color(t.foreground);
   }
 
-  // A setting whose control is too wide for the right side: title and about, then the control.
-  block(t, title, about, control) {
-    return v_flex().w_full().gap(8).py(12).border_b(1).border_color(t.border)
-      .child(v_flex().gap(3)
-        .child(div().text_size(14).text_color(t.foreground).child(title))
-        .when(Boolean(about), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(about))))
-      .child(control);
+  // A small clickable pill: the project switcher, Add project's repos, the Board's column names.
+  chip(t, id, label, { on = false, mark = false, tip = null, onClick }) {
+    return h_flex().id(id).gap(6).px(10).py(5).items_center().rounded(8).border_1().cursor_pointer()
+      .border_color(on ? t.accent : t.border).bg(on ? t.raised : CLEAR).hover((s) => s.bg(t.hover))
+      .when(Boolean(tip), (el) => el.tooltip(tip))
+      .on_click(onClick)
+      .child(div().text_size(13).text_color(on ? t.foreground : t.muted).child(label))
+      .when(mark, (el) => el.child(div().w(6).h(6).rounded(3).bg(t.accent)));
+  }
+
+  // A button that removes something.
+  danger(t, id, label, onClick) {
+    return div().id(id).px(12).py(5).rounded(7).border_1().border_color(t.blocked).cursor_pointer()
+      .text_size(13).text_color(t.blocked).hover((s) => s.bg(t.hover)).on_click(onClick).child(label);
+  }
+
+  // A small square button with one character: the column editor's ↑ ↓ ×.
+  mini(t, id, label, enabled, onClick) {
+    return div().id(id).w(24).h(24).flex().items_center().justify_center().rounded(6).text_size(13)
+      .when(enabled, (el) => el.cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(onClick))
+      .when(!enabled, (el) => el.text_color(t.border))
+      .child(label);
   }
 
   note(t, text, color) {
@@ -501,32 +607,55 @@ export class ProjectsSection {
     return render(list.items);
   }
 
+  // One setting in a card: its title (with a dot when set here) and about, and its control on the
+  // right, or under them when `wide`.
+  item(t, { title, about, control, set = false, wide = false }) {
+    const label = (grow) => v_flex().when(grow, (el) => el.flex_1()).min_w(0).gap(3)
+      .child(h_flex().gap(7).items_center()
+        .when(set, (el) => el.child(div().w(6).h(6).flex_none().rounded(3).bg(t.accent)))
+        .child(div().text_size(13.5).text_color(t.foreground).child(title)))
+      .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.dim).child(about)));
+    // In an h_flex, a control that isn't w_full keeps its own width instead of stretching.
+    if (wide) return v_flex().w_full().px(14).py(11).gap(9).child(label(false)).child(h_flex().w_full().child(control));
+    return h_flex().w_full().px(14).py(11).gap(16).items_center().child(label(true)).child(div().flex_none().child(control));
+  }
+
+  // A titled group of items in a bordered box.
+  card(t, title, items) {
+    const rows = items.filter(Boolean);
+    return v_flex().w_full().gap(8).pt(20)
+      .child(div().px(2).text_size(12).font_semibold().text_color(t.dim).child(title.toUpperCase()))
+      .child(v_flex().w_full().rounded(10).border_1().border_color(t.border).bg(t.surface)
+        .children(rows.map((r, i) => (i ? r.border_t(1).border_color(t.border) : r))));
+  }
+
   // Sections -----------------------------------------------------------------
 
-  projectList(t) {
+  // Defaults and every project as chips, the focused space's marked, then Add project.
+  switcher(t) {
     const keys = Object.keys(this.projects());
-    const item = (i, key, title, about) => {
-      const on = this.selected === key;
-      return h_flex().id(`st-pj-p-${i}`).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
-        .bg(on ? t.raised : CLEAR).hover((s) => s.bg(t.raised))
-        .on_click((_e, cx) => this.select(key, cx))
-        .child(svg("frame/settings/folder.svg").size(14).text_color(on ? t.accent : t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(on ? t.foreground : t.muted).child(title))
-        .when(Boolean(about), (el) => el.child(div().text_size(12).text_color(t.dim).child(about)));
-    };
-    const list = v_flex().w_full().gap(2)
-      .child(item("defaults", "", "Defaults", "every project, unless it sets its own"))
-      .children(keys.map((k, i) => item(i, k, k, k === this.here ? "this space" : "")));
-    if (!this.adding)
-      return list.child(h_flex().pt(8).child(this.host.button(t, "st-pj-add", "Add project", (_e, cx) => { this.adding = true; cx.notify(); })));
-    const listed = new Set(keys.map(absolute));
+    const base = (k) => k.split("/").filter(Boolean).pop() || k;
+    const label = (k) => (keys.filter((o) => base(o) === base(k)).length > 1 ? k : base(k));
+    return h_flex().w_full().flex_wrap().gap(6).pt(6)
+      .child(this.chip(t, "st-pj-p-defaults", "Defaults", { on: this.selected === "" && !this.adding,
+        tip: "Every project, unless it sets its own", onClick: (_e, cx) => this.select("", cx) }))
+      .children(keys.map((k, i) => this.chip(t, `st-pj-p-${i}`, label(k), { on: this.selected === k && !this.adding,
+        mark: k === this.here, tip: k === this.here ? `${k} · this space` : k, onClick: (_e, cx) => this.select(k, cx) })))
+      .child(this.chip(t, "st-pj-add", "+ Add project", { on: this.adding,
+        onClick: (_e, cx) => { this.adding = !this.adding; this.removing = false; cx.notify(); } }));
+  }
+
+  // Add project: the spaces' repos not listed yet, or any folder.
+  adder(t) {
+    const listed = new Set(Object.keys(this.projects()).map(absolute));
     const repos = (this.repos ?? []).filter((r) => !listed.has(r));
-    return list.child(v_flex().mt(8).p(10).gap(8).rounded(8).border_1().border_color(t.border)
-      .child(this.note(t, "Add a git repo: its main checkout, so its worktrees use the same settings."))
+    return v_flex().w_full().mt(14).px(14).py(12).gap(10).rounded(10).border_1().border_color(t.accent).bg(t.surface)
+      .child(div().text_size(13.5).text_color(t.foreground).child("Add a project"))
+      .child(this.note(t, "A git repo, by its main checkout: its worktrees use the same settings."))
       .when(this.repos === null, (el) => el.child(this.waiting(t, "Finding your spaces' repos…")))
       .when(this.repos !== null && !repos.length, (el) => el.child(this.note(t, "Every space's repo is already listed.")))
-      .when(repos.length > 0, (el) => el.child(this.pickList(t, "st-pj-repos", repos.map((r) => ({ value: r, label: tilde(r) })), null,
-        (repo, cx) => this.addProject(repo, cx))))
+      .when(repos.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(
+        repos.map((r, i) => this.chip(t, `st-pj-repo-${i}`, tilde(r), { onClick: (_e, cx) => this.addProject(r, cx) })))))
       .child(h_flex().gap(6)
         .child(this.host.button(t, "st-pj-choose", "Choose folder…", (_e, cx) => cx.spawn(async (cx) => {
           const folder = await pickFolder({ prompt: "Add" });
@@ -536,7 +665,35 @@ export class ProjectsSection {
           else notify({ title: "Not a git repo", body: tilde(folder), level: "error" });
           cx.notify();
         })))
-        .child(this.host.button(t, "st-pj-add-cancel", "Cancel", (_e, cx) => { this.adding = false; cx.notify(); }))));
+        .child(this.host.button(t, "st-pj-add-cancel", "Cancel", (_e, cx) => { this.adding = false; cx.notify(); })));
+  }
+
+  // The selected project's name, what it sets itself, and Remove; or what Defaults are.
+  header(t, key) {
+    const box = h_flex().w_full().mt(14).px(14).py(12).gap(12).items_center().rounded(10).border_1()
+      .border_color(this.removing ? t.blocked : t.border).bg(t.surface);
+    const text = (title, about, badge) => v_flex().flex_1().min_w(0).gap(3)
+      .child(h_flex().gap(8).items_center()
+        .child(div().min_w(0).truncate().text_size(14.5).font_semibold().text_color(t.foreground).child(title))
+        .when(Boolean(badge), (el) => el.child(div().flex_none().px(6).py(1).rounded(5).bg(t.raised).text_size(11).text_color(t.muted).child(badge))))
+      .child(div().text_size(12).line_height("17px").text_color(t.dim).child(about));
+    const icon = svg(FOLDER).size(16).flex_none().text_color(t.accent);
+    if (!key)
+      return box.child(icon).child(text("Defaults",
+        "Every project uses these unless it sets its own. A dot marks a value set here; the rest is built in."));
+    const own = this.overrides(this.projects()[key] ?? {});
+    if (this.removing)
+      return box.child(icon).child(text(key, "Removes its settings from projects.json. The repo and its worktrees stay."))
+        .child(h_flex().flex_none().gap(6)
+          .child(this.host.button(t, "st-pj-rm-cancel", "Cancel", (_e, cx) => { this.removing = false; cx.notify(); }))
+          .child(this.danger(t, "st-pj-rm-confirm", "Remove", (_e, cx) => {
+            this.change((f) => { if (isObject(f.projects)) delete f.projects[key]; }, cx);
+            this.select("", cx);
+          })));
+    return box.child(icon)
+      .child(text(key, own.length ? `Sets its own ${sentence(own)}. A dot marks each.` : "Uses the defaults for everything.",
+        key === this.here ? "this space" : null))
+      .child(div().flex_none().child(this.host.button(t, "st-pj-rm", "Remove…", (_e, cx) => { this.removing = true; cx.notify(); })));
   }
 
   // A yes/no setting: Default (what's inherited), On or Off.
@@ -545,9 +702,32 @@ export class ProjectsSection {
     const top = isObject(this.file?.[f.group]) ? this.file[f.group][f.name] : undefined;
     const inherited = key && typeof top === "boolean" ? top : f.builtIn;
     const odd = own !== undefined && typeof own !== "boolean";
-    return this.host.row(t, f.title, odd ? `${f.about} Not understood: ${JSON.stringify(own)}.` : f.about,
-      this.segments(t, `st-pj-f-${f.group}-${f.name}`, [[undefined, `Default (${inherited ? "on" : "off"})`], [true, "On"], [false, "Off"]],
-        own, (v, cx) => this.set(key, f.group, f.name, v, cx)));
+    return this.item(t, { title: f.title, about: odd ? `${f.about} Not understood: ${JSON.stringify(own)}.` : f.about, set: own !== undefined,
+      control: this.segments(t, `st-pj-f-${f.group}-${f.name}`, [[undefined, `Default (${inherited ? "on" : "off"})`], [true, "On"], [false, "Off"]],
+        own, (v, cx) => this.set(key, f.group, f.name, v, cx)) });
+  }
+
+  // The repo's Claude Code config dir (board.claudeConfig): Default, a ~/.claude* dir, or any folder.
+  claudeConfig(t, key, p) {
+    const own = isObject(p?.board) ? p.board.claudeConfig : undefined;
+    const odd = own !== undefined && (typeof own !== "string" || !own.trim());
+    const about = "CLAUDE_CONFIG_DIR for every Claude session Herdr starts in this repo (Board Start, Cmd+Shift+N, New worktree, forks, the + menu), and whose Vikunja token the Board uses.";
+    const chosen = typeof own === "string" && own.trim() ? tilde(absolute(own.trim())) : own;
+    return this.item(t, { title: "Config folder", set: own !== undefined, wide: true,
+      about: odd ? `${about} Not understood: ${JSON.stringify(own)}.` : about,
+      control: h_flex().w_full().flex_wrap().gap(6).items_center()
+        .child(this.listed(t, "claude", ({ env, dirs }) => {
+          const fallback = env ?? `${home()}/.claude`;
+          const options = [[undefined, `Default (${tilde(fallback)})`], ...dirs.filter((d) => d !== fallback).map((d) => [tilde(d), tilde(d)])];
+          if (typeof chosen === "string" && !options.some(([v]) => v === chosen)) options.push([chosen, chosen]);
+          return this.segments(t, "st-pj-claude", options, chosen, (v, cx) => this.setClaude(key, v, cx));
+        }))
+        .child(this.host.button(t, "st-pj-claude-choose", "Choose…", (_e, cx) => cx.spawn(async (cx) => {
+          const folder = await pickFolder({ prompt: "Choose" });
+          if (!folder) return;
+          this.setClaude(key, tilde(folder), cx);
+          cx.notify();
+        }))) });
   }
 
   // The gh account for the PR badges: Default (inherited) or one of gh's logins.
@@ -556,101 +736,127 @@ export class ProjectsSection {
     const top = isObject(this.file?.github) ? this.file.github.account : undefined;
     const about = `The account gh uses for ${key ? "this repo's" : "every repo's"} pull request badges. No other account is tried.`;
     const odd = own !== undefined && typeof own !== "string";
-    return this.host.row(t, "Account", odd ? `${about} Not understood: ${JSON.stringify(own)}.` : about,
-      this.listed(t, "github", (logins) => {
+    return this.item(t, { title: "Account", set: own !== undefined, wide: true,
+      about: odd ? `${about} Not understood: ${JSON.stringify(own)}.` : about,
+      control: this.listed(t, "github", (logins) => {
         const active = logins.find((l) => l.active)?.value;
         const inherited = key && typeof top === "string" ? top : active ? `active: ${active}` : "gh's active one";
         const options = [[undefined, `Default (${inherited})`], ...logins.map((l) => [l.value, l.label])];
         if (typeof own === "string" && !logins.some((l) => l.value === own)) options.push([own, `${own} (not logged in)`]);
         return this.segments(t, "st-pj-gh", options, own, (v, cx) => this.set(key, "github", "account", v, cx));
-      }));
+      }) });
   }
 
-  board(t, p) {
+  // Linear's columns: their order inside each type, and the hidden ones.
+  columns(t, key, lin) {
+    const list = this.columnsOf(lin);
+    const taken = new Set(list.map((c) => lower(c.name)));
+    const offered = this.boardColumns(key).filter((n) => !taken.has(lower(n)));
+    const write = (next, cx) => { this.setColumns(lin, next, cx); cx.notify(); };
+    const swap = (i, j, cx) => { const next = [...list]; [next[i], next[j]] = [next[j], next[i]]; write(next, cx); };
+    const rows = list.map((c, i) =>
+      h_flex().id(`st-pj-col-${i}`).w_full().px(8).py(3).gap(6).items_center().rounded(6).hover((s) => s.bg(t.hover))
+        .child(div().w(18).flex_none().text_size(12).text_color(t.dim).child(String(i + 1)))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(c.hidden ? t.dim : t.foreground).child(c.name))
+        .child(div().id(`st-pj-col-${i}-hide`).flex_none().px(8).py(2).rounded(6).border_1().cursor_pointer().text_size(12)
+          .border_color(c.hidden ? t.border : CLEAR).bg(c.hidden ? t.raised : CLEAR)
+          .text_color(c.hidden ? t.foreground : t.dim).hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => write(list.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x)), cx))
+          .child(c.hidden ? "Hidden" : "Shown"))
+        .child(this.mini(t, `st-pj-col-${i}-up`, "↑", i > 0, (_e, cx) => swap(i, i - 1, cx)))
+        .child(this.mini(t, `st-pj-col-${i}-down`, "↓", i < list.length - 1, (_e, cx) => swap(i, i + 1, cx)))
+        .child(this.mini(t, `st-pj-col-${i}-rm`, "×", true, (_e, cx) => write(list.filter((_, k) => k !== i), cx))));
+    return this.item(t, { title: "Columns", set: lin.order.length > 0 || lin.hidden.length > 0, wide: true,
+      about: "Linear gives no order for statuses of one type: these come first, in this order. Hidden ones fold away, as in Linear, and stay Move targets.",
+      control: v_flex().w_full().gap(8)
+        .when(list.length > 0, (el) => el.child(v_flex().w_full().p(4).gap(1).rounded(7).border_1().border_color(t.border).bg(t.background).children(rows)))
+        .child(h_flex().gap(6).items_center()
+          .child(this.input(t, "status", 200))
+          .child(this.host.button(t, "st-pj-col-add", "Add", (_e, cx) => this.addStatus(cx))))
+        .when(offered.length > 0, (el) => el.child(h_flex().w_full().flex_wrap().gap(6).items_center()
+          .child(div().text_size(12).text_color(t.dim).child("On the Board:"))
+          .children(offered.map((n, i) => this.chip(t, `st-pj-col-offer-${i}`, `+ ${n}`, { onClick: (_e, cx) => this.addStatus(cx, n) }))))) });
+  }
+
+  board(t, key, p) {
     const tracker = this.trackerOf(p);
-    const rows = [this.host.row(t, "Tracker", tracker === "?" ? `Not understood: ${JSON.stringify(p.board)}. Pick one to replace it.`
-      : "The Board shows this repo's issues from it, in its spaces and their worktrees.",
-      this.segments(t, "st-pj-tracker", TRACKERS, tracker, (v, cx) => this.chooseTracker(v, cx)))];
+    const items = [this.item(t, { title: "Tracker", set: this.trackerOf(p, true) !== null,
+      about: tracker === "?" ? `Not understood: ${JSON.stringify(p.board)}. Pick one to replace it.` : "The Board tab shows this repo's issues from it, in its spaces and their worktrees.",
+      control: this.segments(t, "st-pj-tracker", TRACKERS, tracker, (v, cx) => this.chooseTracker(v, cx)) })];
     if (tracker === "vikunja") {
       const id = Number.isInteger(p?.board?.vikunja) ? p.board.vikunja : null;
-      rows.push(this.block(t, "Vikunja project", "Its first kanban view's buckets are the Board's columns.",
-        this.listed(t, vikunjaList(p), (items) => this.pickList(t, "st-pj-vk", items, id, (v, cx) => this.setBoard(this.selected, { vikunja: v }, cx)))));
-      if (this.lists[vikunjaList(p)]?.error) rows.push(this.host.row(t, "Project id", "Type it instead.", this.input(t, "vikunja", 120)));
+      items.push(this.item(t, { title: "Vikunja project", about: "Its first kanban view's buckets are the Board's columns.", set: id !== null, wide: true,
+        control: this.listed(t, vikunjaList(p), (list) => this.pickList(t, "st-pj-vk", list, id, (v, cx) => this.setBoard(key, { vikunja: v }, cx))) }));
+      if (this.lists[vikunjaList(p)]?.error) items.push(this.item(t, { title: "Project id", about: "Type it instead.", control: this.input(t, "vikunja", 120) }));
     }
     if (tracker === "linear") {
       const lin = this.linearOf(p);
-      rows.push(this.host.row(t, "Scope", "One part of the workspace: never all of it.",
-        this.segments(t, "st-pj-kind", KINDS, lin.kind, (kind, cx) =>
-          this.setLinear({ ...lin, kind, url: kind === lin.kind ? lin.url : null }, cx))));
+      items.push(this.item(t, { title: "Scope", about: "One part of the workspace: never all of it.", wide: true,
+        control: this.segments(t, "st-pj-kind", KINDS, lin.kind, (kind, cx) =>
+          this.setLinear({ ...lin, kind, url: kind === lin.kind ? lin.url : null }, cx)) }));
       const anyTeam = lin.kind === "cycle" ? [] : [{ value: null, label: lin.kind === "mine" ? "All teams" : "No team" }];
       const teamAbout = lin.kind === "cycle" ? "Its active cycle is the board." : lin.kind === "mine"
         ? "Your issues in this team, or in every team." : "With a team, + on the Board adds issues to it.";
-      rows.push(this.block(t, "Team", teamAbout, this.listed(t, "teams", (items) =>
-        this.pickList(t, "st-pj-team", [...anyTeam, ...items], lin.team, (team, cx) => this.setLinear({ ...lin, team }, cx)))));
-      if (this.lists.teams?.error) rows.push(this.host.row(t, "Team key", "Type it instead.", this.input(t, "team", 120)));
+      items.push(this.item(t, { title: "Team", about: teamAbout, set: Boolean(lin.team), wide: true,
+        control: this.listed(t, "teams", (list) =>
+          this.pickList(t, "st-pj-team", [...anyTeam, ...list], lin.team, (team, cx) => this.setLinear({ ...lin, team }, cx))) }));
+      if (this.lists.teams?.error) items.push(this.item(t, { title: "Team key", about: "Type it instead.", control: this.input(t, "team", 120) }));
       if (lin.kind === "project" || lin.kind === "view") {
         const name = `${lin.kind}:${lin.team ?? ""}`;
         const typed = this.inputs.url.value().trim();
-        rows.push(this.block(t, lin.kind === "project" ? "Project" : "View", lin.team ? `In team ${lin.team}.` : "",
-          v_flex().w_full().gap(8)
-            .child(this.listed(t, name, (items) => items.length
-              ? this.pickList(t, `st-pj-${lin.kind}`, items, lin.url, (url, cx) => this.setLinear({ ...lin, url }, cx))
+        items.push(this.item(t, { title: lin.kind === "project" ? "Project" : "View", about: lin.team ? `In team ${lin.team}.` : "",
+          set: Boolean(lin.url), wide: true,
+          control: v_flex().w_full().gap(8)
+            .child(this.listed(t, name, (list) => list.length
+              ? this.pickList(t, `st-pj-${lin.kind}`, list, lin.url, (url, cx) => this.setLinear({ ...lin, url }, cx))
               : this.note(t, `No ${lin.kind}s${lin.team ? ` in ${lin.team}` : ""}: paste one's URL.`)))
             .child(this.input(t, "url"))
-            .when(Boolean(typed) && !linearUrl(lin.kind, typed), (el) => el.child(this.note(t, `Not a linear.app ${lin.kind} URL.`, t.blocked)))));
+            .when(Boolean(typed) && !linearUrl(lin.kind, typed), (el) => el.child(this.note(t, `Not a linear.app ${lin.kind} URL.`, t.blocked))) }));
       }
-      rows.push(this.host.row(t, "Title", "The Board's name for it.", this.input(t, "title", 220)));
-      if (this.draft?.key === this.selected)
-        rows.push(this.note(t, lin.kind === "cycle" ? "Pick a team to save it." : `Pick a ${lin.kind} to save it.`, t.working));
+      items.push(this.item(t, { title: "Title", about: "The Board's name for it.", set: Boolean(lin.title), control: this.input(t, "title", 200) }));
+      items.push(this.columns(t, key, lin));
+      if (this.draft?.key === key)
+        items.push(div().px(14).py(10).child(this.note(t, lin.kind === "cycle" ? "Pick a team to save it." : `Pick a ${lin.kind} to save it.`, t.working)));
     }
-    return rows;
+    return items;
   }
 
   render(t, cx) {
     const page = v_flex().w_full()
       .child(this.host.heading(t, "Projects"))
-      .child(div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim)
-        .child(`Settings for each git repo, in ${tilde(appHome())}/projects.json. A repo's worktrees use them too.`));
+      .child(this.note(t, `Settings for each git repo, kept in ${tilde(appHome())}/projects.json. A repo's worktrees use them too.`));
     if (this.raw === undefined) return page.child(this.waiting(t, "Reading projects.json…"));
     if (this.error)
-      return page.child(v_flex().gap(8).py(10)
+      return page.child(v_flex().mt(14).px(14).py(12).gap(8).rounded(10).border_1().border_color(t.blocked).bg(t.surface)
         .child(this.note(t, `projects.json has an error: ${this.error}`, t.blocked))
         .child(this.note(t, "Fix it by hand: nothing is written over it until it reads again."))
         .child(h_flex().child(this.host.button(t, "st-pj-reload", "Read again", (_e, cx) => this.reload(cx)))));
-    page.child(this.projectList(t));
+    page.child(this.switcher(t));
+    if (this.adding) return page.child(this.adder(t));
     const key = this.selected;
     if (key === null) return page;
     const p = key ? this.projects()[key] ?? {} : null;
     const scope = key ? p : this.file;
-    if (key) {
-      page.child(div().h(14)).child(this.host.row(t, key, "Remove it to use the defaults again.",
-        this.removing
-          ? h_flex().gap(6)
-            .child(this.host.button(t, "st-pj-rm-cancel", "Cancel", (_e, cx) => { this.removing = false; cx.notify(); }))
-            .child(this.host.button(t, "st-pj-rm-confirm", "Remove project", (_e, cx) => {
-              this.change((f) => { if (isObject(f.projects)) delete f.projects[key]; }, cx);
-              this.select("", cx);
-            }))
-          : this.host.button(t, "st-pj-rm", "Remove project", (_e, cx) => { this.removing = true; cx.notify(); })));
-    }
-    page.child(div().h(14)).child(this.host.heading(t, "Worktrees"));
-    if (key) {
-      page.child(this.host.row(t, "Folder", `Where New worktree puts checkouts. Empty: ${this.defaultDir}.`,
-        h_flex().gap(6).items_center().child(this.input(t, "directory", 240))
+    page.child(this.header(t, key));
+    page.child(this.card(t, "Worktrees", [
+      key && this.item(t, { title: "Folder", about: `Where New worktree puts checkouts. Empty: ${this.defaultDir}.`,
+        set: isObject(p.worktrees) && p.worktrees.directory !== undefined,
+        control: h_flex().gap(6).items_center().child(this.input(t, "directory", 220))
           .child(this.host.button(t, "st-pj-dir", "Choose…", (_e, cx) => cx.spawn(async (cx) => {
             const folder = await pickFolder({ prompt: "Choose" });
             if (!folder) return;
             this.shown.directory = tilde(folder);
             this.inputs.directory.set_value(tilde(folder));
             this.set(key, "worktrees", "directory", tilde(folder), cx);
-          })))));
-      page.child(this.block(t, "Setup script", "Runs with sh in each new worktree's first terminal, before any agent.", this.input(t, "setup")));
-    }
-    page.child(this.flag(t, key, scope, FLAGS[0]));
-    page.child(div().h(14)).child(this.host.heading(t, "Claude sessions")).children(FLAGS.slice(1).map((f) => this.flag(t, key, scope, f)));
-    page.child(div().h(14)).child(this.host.heading(t, "GitHub")).child(this.github(t, key, scope));
-    if (key) page.child(div().h(14)).child(this.host.heading(t, "Board")).children(this.board(t, p));
-    if (!key) page.child(div().h(14)).child(this.host.heading(t, "Inbox")).children(INBOX.map((f) => this.flag(t, key, scope, f)));
-    return page;
+          }))) }),
+      key && this.item(t, { title: "Setup script", about: "Runs with sh in each new worktree's first terminal, before any agent.",
+        set: isObject(p.worktrees) && p.worktrees.setup !== undefined, wide: true, control: this.input(t, "setup") }),
+      this.flag(t, key, scope, DELETE_BRANCH),
+    ]));
+    page.child(this.card(t, "Claude sessions", [key && this.claudeConfig(t, key, p), ...SESSION_FLAGS.map((f) => this.flag(t, key, scope, f))]));
+    if (key) page.child(this.card(t, "Board", this.board(t, key, p)));
+    page.child(this.card(t, "GitHub", [this.github(t, key, scope)]));
+    if (!key) page.child(this.card(t, "Inbox", INBOX.map((f) => this.flag(t, key, scope, f))));
+    return page.child(div().h(12));
   }
 }

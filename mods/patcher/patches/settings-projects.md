@@ -12,18 +12,29 @@ Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to`
   `frame/settings/projects.js`, our own file: its source is `mods/patcher/files/frame/settings/projects.js`
   (in `FILES`, installed beside the patched screen, with `folder.svg` for the nav icon).
 - The section, top to bottom:
-  - the projects, with *Defaults* first. The focused space's repo is selected on open and marked "this space".
-  - *Add project*: the local spaces' repos that aren't listed yet, or *Choose folder…*. A folder is
-    resolved to its repo's main checkout and written as `~/…`.
-  - *Remove project*, with an inline confirmation.
+  - the projects as chips, *Defaults* first, then *+ Add project*. The focused space's repo is selected
+    on open and marked with a dot. A chip shows the repo's folder name (the full key when two share one).
+  - *Add project*: the local spaces' repos that aren't listed yet, as chips, or *Choose folder…*. A folder
+    is resolved to its repo's main checkout and written as `~/…`.
+  - A header card: the project's key, what it sets itself ("Sets its own worktree folder, … and a Linear
+    board"), and *Remove…* with an inline confirmation. For Defaults, what they are.
+  - Cards, each a titled box of settings. A dot before a setting's title marks a value set in this scope
+    (the project, or the top level on Defaults); without it, the value is inherited.
   - Worktrees: *Folder* and *Setup script* (per project), and *Delete branch on remove*.
-  - Claude sessions: worktree and Plan mode for *Board Start* and for *New session*.
-  - Board (per project): *None*, *Vikunja* or *Linear*.
+  - Claude sessions: *Config folder* (per project, `board.claudeConfig`: *Default (<$CLAUDE_CONFIG_DIR of
+    the app, else ~/.claude>)*, each other `~/.claude*` folder with a `settings.json` or `projects/`, or
+    *Choose…*), then worktree and Plan mode for *Board Start* and for *New session*.
+  - Board (per project): *None*, *Vikunja* or *Linear*. `claudeConfig` sits in `board` beside the
+    tracker: choosing a tracker, or None, keeps it, and a board with only `claudeConfig` is *None*.
     - Vikunja: a project list from Vikunja's MCP `projects_list` (curl with the headers of the server
       added to Claude Code, the same call as `mods/status-hub/board/vikunja.js`, from the board's
-      `claudeConfig` dir if it has one), or an id field if that fails. Picking a project keeps `claudeConfig`.
+      `claudeConfig` dir if it has one), or an id field if that fails.
     - Linear: scope (My issues, Team cycle, Project, View), a team list (`list_teams`), and a project or
-      view list (`list_projects` / `list_custom_views`, by team) plus a URL field, then an optional title.
+      view list (`list_projects` / `list_custom_views`, by team) plus a URL field, then an optional title,
+      then *Columns*: `order` and `hidden` as one list (order's names, then hidden names not in it), each
+      with Shown/Hidden, ↑ ↓ and ×, an *Add* field, and the names the Board shows for this repo now
+      (shared `status.board`) as `+ Name` chips. Any edit writes the whole list as `order` and the hidden
+      ones as `hidden`. Every Linear edit keeps `order` and `hidden`.
       Calls go through `node mods/status-hub/board/linear-mcp.mjs call`, signed in from the Board.
       A choice that isn't complete yet (a cycle with no team, a project with no URL) stays a draft
       on screen and isn't written.
@@ -31,6 +42,7 @@ Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to`
     run gh as: *Default (…)* or one of gh's github.com logins (`gh auth status --hostname github.com
     --json hosts`, read once per opening). *Default* shows the top-level account for a project, else
     gh's active one. A set account gh isn't logged in as gets its own `(not logged in)` choice.
+  - Inbox (Defaults only): *Inbox* and *Linear notifications*.
 - Yes/no settings are `Default (on|off)` / `On` / `Off`. *Default* removes the key. Its label shows what
   is inherited: the top-level value for a project, else the reader's built-in.
 - Every change is written at once, in order, with a compare-and-swap write that re-reads and retries
@@ -43,8 +55,8 @@ Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to`
 - Clicking *Projects* in the nav reads the file again, so hand edits show.
 - `herdr-app do app.settings --section projects` opens it.
 
-When a patch or mod adds a setting to `projects.json`, add it here too (`FLAGS`, or a row in
-`render()`), and to `REFERENCE` in `mods/patcher/projects.js`.
+When a patch or mod adds a setting to `projects.json`, add it here too (a flag list such as
+`SESSION_FLAGS`, or an item in a card in `render()`), and to `REFERENCE` in `mods/patcher/projects.js`.
 
 ## What it expects from Herdr's original
 
@@ -62,12 +74,14 @@ equivalent code now lives.
 - The body's chained ternary on `this.section` (`"look"`, `"keyboard"`, `"machines"`, …): the
   `"projects"` branch goes after `"machines"`.
 - What `projects.js` uses of the Settings view (`host`):
-  - `heading(t, text)`, `row(t, title, about, control)` and `button(t, id, label, onClick)`, as elements;
+  - `heading(t, text)` and `button(t, id, label, onClick)`, as elements (the cards and their items are
+    `projects.js`'s own);
   - `person`, settings.json parsed (for `worktrees.directory`, the Folder row's default).
 - `herdr-app check` of `frame/settings` with both files must pass: the patcher checks the whole
   screen folder, copied from Herdr's with the patched `main.js` and our files over it.
 - Outside Settings: `mods/status-hub/board/linear-mcp.mjs` (`call <tool> <json>`, printing one JSON line
   `{ok, value}` or `{ok: false, status, error}`), Vikunja's MCP at `https://todo.endor.one/api/v2/mcp`,
+  shared `status.board` (`spaces[].repo`/`key`, `boards[key].columns[].title`, for the Columns chips),
   and the shapes of `projects.json` that `mods/my-worktree`, `mods/claude-new`, `mods/issue-board`
   and `mods/status-hub` read; `gh auth status --json hosts` (`hosts["github.com"][].login`, `active`).
 

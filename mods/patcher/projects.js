@@ -45,7 +45,8 @@ const REFERENCE = `${START}
 //                                                           // config dir whose vikunja MCP server (its token) the Board uses;
 //                                                           // default $CLAUDE_CONFIG_DIR, else ~ (the app rarely has the former).
 //                                                           // Claude sessions Herdr starts in this repo (Board Start, Cmd+Shift+N,
-//                                                           // New worktree, forks, the + menu) get it as CLAUDE_CONFIG_DIR
+//                                                           // New worktree, forks, the + menu) get it as CLAUDE_CONFIG_DIR.
+//                                                           // Alone, "board": { "claudeConfig": … } sets that with no Board
 //       "github": { "account": "my-login" }                 // this repo's gh account (its worktrees too); default: top-level
 //     }
 //   }

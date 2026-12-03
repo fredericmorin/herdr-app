@@ -26,6 +26,8 @@ export async function boardEntry(main, trackers) {
   const key = keyOf(file, main);
   const board = key ? file.projects[key]?.board : undefined;
   if (board === undefined) return null;
+  // A board with only claudeConfig: the repo's Claude sessions get that config dir, and it has no Board.
+  if (board && typeof board === "object" && !Array.isArray(board) && Object.keys(board).every(n => n === "claudeConfig")) return null;
   const names = trackers.filter(t => board?.[t] !== undefined);
   if (names.length !== 1) throw new Error(`projects.json: ${key}: board needs exactly one of ${trackers.join(", ")}`);
   const dir = board.claudeConfig;

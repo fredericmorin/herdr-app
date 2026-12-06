@@ -5,6 +5,9 @@
 !/keys.json
 !/settings.json
 !/programs.json
+!/.claude/
+/.claude/*
+!/.claude/skills/
 !/mods/
 /mods/*
 !/mods/patcher/

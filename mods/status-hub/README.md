@@ -21,8 +21,8 @@ value changed.
 ```
 
 - `where` = `JSON.stringify([machine | null, place])`, where `place` is the space's first
-  terminal's live folder, else the folder it was made in. Same code as my-spaces'
-  `place()` / `where()`: keep them identical.
+  terminal's live folder, else the folder it was made in. The same key as the sidebar's
+  location key (`place()` / `spaceLocations()` in `my-sheet-side/spaces.js`): keep them identical.
 - `name`: the repo's folder name. `branch`: the branch, or `"(detached)"`.
   `ahead` / `behind`: against its upstream (0 without one).
 - `repo` = `JSON.stringify([machine | null, gitCommonDir])`: one id for a repo and all its
@@ -34,8 +34,8 @@ value changed.
 - Updates when a space appears or moves, when it is selected, when a command or an agent's
   turn ends in it (every place in that repo), when its machine comes back, when a local
   repo's `.git` changes (watched), and every 60 s while the window is in front.
-- Readers: my-spaces (step 3), worktree-sync (step 2), the hub's board logic and the
-  status bar (steps 4, 5), claude-context (a space's checkout and main checkout).
+- Readers: the sidebar's Spaces list (my-sheet-side, step 3), worktree-sync (step 2), the
+  hub's board logic (step 4), claude-context (a space's checkout and main checkout).
 
 ### `status.worktrees`
 
@@ -84,7 +84,7 @@ Review = { host: "github" | "gitlab", repository, number, title, url,
   "Branch behind", `BLOCKED` yellow "Blocked" (but green "Approved, checks running" when
   approved, or no review required, and `ci` is `running` or `queued`); green "Open" is left for `UNSTABLE` and
   `HAS_HOOKS`, which can still merge. `look` is the review state; `ci`
-  is drawn beside it (my-spaces' dot).
+  is drawn beside it (the sidebar's dot).
 - `ci`: `running` while a check runs (GitHub `IN_PROGRESS` or a `PENDING` status, GitLab
   `running`), else `queued` while one waits to start (GitHub `QUEUED`/`PENDING`/`REQUESTED`
   or `EXPECTED`, GitLab `pending`, `created`, `waiting_for_resource`, `preparing`,
@@ -109,9 +109,9 @@ Review = { host: "github" | "gitlab", repository, number, title, url,
   sources in the checkout's own remotes only (by project id). Tried against gitlab.com
   with glab 1.131.
 - Git runs on the space's machine; gh and glab run on this computer.
-- Readers: my-spaces' PR badge (step 3), the status bar (step 5), the Board's cards
+- Readers: the sidebar's PR badge (my-sheet-side, step 3), the Board's cards
   (`mods/issue-board`: a card's session's space, and its Fix CI button).
-- `status.look = { where, at }`, written by my-spaces when the already selected row is
+- `status.look = { where, at }`, written by my-sheet-side when the already selected row is
   clicked (selecting another space needs nothing: the hub sees the focus change): the hub
   looks `where` up again at once, uncached, without the 10 s gap between nudges. `at`:
   `Date.now()`; one newer than the last taken counts once.
@@ -170,7 +170,8 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
 - `where`: the focused space's key, as in `status.git`. `ticket`: the card on the focused
   space's board whose `label` is on the focused terminal, else on an agent in the focused tab,
   else in the space. `column` is its column's title.
-- Readers: the status bar (step 5).
+- Readers: none since Herdr 0.1.19 removed the status bar that showed the ticket (patch
+  `status-ticket-pr`, dropped).
 
 ### `status.requests` / `status.replies`
 

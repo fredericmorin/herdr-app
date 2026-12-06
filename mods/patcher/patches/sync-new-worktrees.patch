@@ -1,9 +1,9 @@
 diff -ru a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-11-24 09:41:10
-+++ b/layouts/main.json	2026-11-24 09:41:10
-@@ -16,7 +16,8 @@
-     "color": "border"
-   },
+--- a/layouts/main.json	2026-12-06 18:14:11
++++ b/layouts/main.json	2026-12-06 18:14:32
+@@ -215,7 +215,8 @@
+     18
+   ],
    "floating": [
 -    { "id": "patcher", "content": { "mod": "patcher" }, "edge": "bottom", "align": "end" }
 +    { "id": "patcher", "content": { "mod": "patcher" }, "edge": "bottom", "align": "end" },

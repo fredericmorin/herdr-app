@@ -1,7 +1,7 @@
 diff -ru a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-11-25 10:20:04
-+++ b/layouts/main.json	2026-11-25 10:20:04
-@@ -57,6 +57,17 @@
+--- a/layouts/main.json	2026-12-06 18:14:36
++++ b/layouts/main.json	2026-12-06 18:15:08
+@@ -267,6 +267,17 @@
                }
              },
              {
@@ -19,7 +19,7 @@ diff -ru a/layouts/main.json b/layouts/main.json
                "id": "agents",
                "type": "block",
                "size": {
-@@ -72,6 +83,9 @@
+@@ -285,6 +296,9 @@
          {
            "id": "sidebar-footer",
            "type": "block",
@@ -27,25 +27,12 @@ diff -ru a/layouts/main.json b/layouts/main.json
 +            { "id": "worktree-jobs", "content": { "mod": "worktree-jobs" }, "edge": "bottom", "align": "end" }
 +          ],
            "size": {
-             "px": 69
+             "px": 32
            },
-diff -ru -U1 a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-25 10:20:04
-+++ b/mods/menu/main.js	2026-11-25 10:20:04
-@@ -114,2 +114,7 @@
-     if (!it) return;
-+    // Remove worktree's checklist (remove-locked-worktrees) needs more room than the other worktree dialogs.
-+    if (it[1] === "worktree" && it[2].action === "remove") {
-+      closeOverlay(props()?.overlay);
-+      return openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 380, props: it[2] });
-+    }
-     closeOverlay(props()?.overlay);
-Only in b/mods/worktree: gpui-kit.d.ts
-Only in b/mods/worktree: jsconfig.json
 diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
---- a/mods/worktree/main.js	2026-11-25 10:20:04
-+++ b/mods/worktree/main.js	2026-11-25 10:20:04
-@@ -159,6 +159,28 @@
+--- a/mods/worktree/main.js	2026-12-06 18:14:51
++++ b/mods/worktree/main.js	2026-12-06 18:15:01
+@@ -161,6 +161,28 @@
    return { mods, unpushed };
  }
  
@@ -74,7 +61,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
  // The repo a folder belongs to: its main checkout and name, and whether
  // the folder is itself a linked worktree. null outside git.
  async function repoOf(folder, on) {
-@@ -193,6 +215,11 @@
+@@ -201,6 +223,11 @@
      this.repo = undefined; // undefined: looking, null: not in git
      this.dirty = false;
      this.unpushed = [];
@@ -86,7 +73,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
      cx.spawn(async (cx) => {
        try {
          if (this.on) {
-@@ -204,13 +231,10 @@
+@@ -212,13 +239,10 @@
          }
          if (!this.opening && props()?.action !== "remove") this.root = await root(this.userHome);
          this.folder = props()?.folder || place(this.space()) || this.userHome;
@@ -102,7 +89,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
          if (repo && this.opening) this.list = await checkouts(repo, this.on);
          this.repo = repo;
          cx.notify();
-@@ -224,6 +248,61 @@
+@@ -232,6 +256,61 @@
      });
    }
  
@@ -164,7 +151,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
    space() {
      const p = props() ?? {};
      return spaces().find((s) => s.id === p.space) ?? (p.folder ? { folder: p.folder, machine: p.machine ?? null, name: "" } : undefined);
-@@ -281,22 +360,37 @@
+@@ -289,22 +368,37 @@
  
    async remove(cx) {
      const s = this.space();
@@ -218,7 +205,7 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
  
      if (s?.id) {
        const tabs = new Set(s.tabs.map((tab) => tab.id));
-@@ -310,8 +404,10 @@
+@@ -318,8 +412,10 @@
        await cx.sleep(50);
      }
      const force = this.dirty || mods.length > 0;
@@ -231,13 +218,21 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
      return "";
    }
  
-@@ -423,8 +519,7 @@
+@@ -432,8 +528,7 @@
        .text_size(13)
        .child(div().font_semibold().text_color(t.foreground).child(title))
-       .child(div().text_color(t.muted).child(detail))
+       .when(r !== null || !this.error, (el) => el.child(div().text_color(t.muted).child(detail)))
 -      .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
 -      .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
 +      .when(remove && r !== null && (r === undefined || r.linked), (el) => el.child(this.renderChecks(t)))
        .when(!remove && !blocked, (el) =>
          el.child(
            Input.new(this.input)
+diff -ru -U1 a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+--- a/mods/sheet-side/menus.js	2026-12-06 18:14:36
++++ b/mods/sheet-side/menus.js	2026-12-06 18:15:08
+@@ -120,3 +120,3 @@
+       openOverlay({ mod: "my-worktree", kind: "dialog",
+-        ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
++        ...(action === "open" ? { width: 560, height: 480 } : action === "remove" ? { width: 440, height: 380 } : { width: 440, height: 260 }),
+         props: { space: id, action } });

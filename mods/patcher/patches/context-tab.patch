@@ -1,13 +1,14 @@
-diff -ru -U1 a/mods/tabs/main.js b/mods/tabs/main.js
---- a/mods/tabs/main.js	2026-12-02 17:40:13
-+++ b/mods/tabs/main.js	2026-12-02 17:40:21
-@@ -154,3 +154,8 @@
-         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
--        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
-+        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))))
-+      // Context: shows the focused space's Context tab, made if it has none (`keybind.context`, mods/keybind).
-+      // Last in the bar: the lines after Changes belong to board-tab.
-+      .child(h_flex().id("context-tab").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-+        .text_size(12).bg(t.chrome).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-+        .on_click(() => run("keybind.context")).child(svg("mods/claude-context/context.svg").size(14)).child("Context"));
+diff -ru -U1 a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
+--- a/mods/sheet-tabs/main.js	2026-12-06 18:17:58
++++ b/mods/sheet-tabs/main.js	2026-12-06 18:17:58
+@@ -279,3 +279,9 @@
+           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))
+-          .child(button("close-window", windowIcon("close"), "Close window", () => run("window.close"), !windows, captionSize)))));
++          .child(button("close-window", windowIcon("close"), "Close window", () => run("window.close"), !windows, captionSize))))
++        // Context: shows the focused space's Context tab, made if it has none (`keybind.context`, mods/keybind).
++        // Last in the bar: the lines after Changes belong to board-tab.
++        .child(h_flex().id("context-tab").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
++          .accessibility_label("Context").when(!panelLabels, el => el.tooltip("Context"))
++          .text_size(12.5).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
++          .on_click(() => run("keybind.context")).child(svg("mods/claude-context/context.svg").size(14)).when(panelLabels, el => el.child("Context"))));
    }

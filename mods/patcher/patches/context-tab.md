@@ -8,10 +8,11 @@ chain, not beside Board: the lines after Changes belong to `board-tab`.
 
 ## What it does
 
-- `my-tabs`, `render()`: the bar's last line (the `close-window` button of the window-buttons `.when`)
-  loses its `;`, and a `context-tab` button follows it (icon `mods/claude-context/context.svg`, "Context",
-  the Board button's look) that runs `keybind.context`. On macOS the bar draws no window buttons, so it
-  shows right after Board; on Linux and Windows it comes after the window buttons.
+- `my-sheet-tabs`, `render()`: the bar's last line (the `close-window` button of the window-buttons
+  `.when`) loses one `)` and its `;`, and a `context-tab` button follows it in the right-hand group
+  (icon `mods/claude-context/context.svg`, "Context", the Board button's look) that runs
+  `keybind.context`. On macOS the bar draws no window buttons, so it shows right after Board; on
+  Linux and Windows it comes after the window buttons.
 - Depends on `mods/keybind`'s `context` command (it selects the focused space's tab with a
   `claude-context` pane, else `tab.new {space, name: "Context", mod: "claude-context", props: {space}}`),
   which `keybind-float` keeps loaded.
@@ -19,17 +20,19 @@ chain, not beside Board: the lines after Changes belong to `board-tab`.
 
 ## What it expects from Herdr's original
 
-- `mods/tabs/main.js`, `render()`: the bar's `return h_flex()…` chain ending with
-  `.child(button("close-window", … () => run("window.close"))));` right after the `maximize` button line,
+- `mods/sheet-tabs/main.js`, `render()`: the bar's `return h_flex()…` chain ending with the
+  right-hand group's `.when(w?.buttons, …)` and its last line
+  `.child(button("close-window", windowIcon("close"), "Close window", () => run("window.close"), !windows, captionSize)))));`,
   then `  }` closing `render()`.
-- `h_flex`, `svg`, `run`, `t` (the theme) and `stop` (`(_e, cx) => cx.stop_propagation()`) in scope there.
+- `h_flex`, `svg`, `run`, `t` (the theme), `stop` (`(_e, cx) => cx.stop_propagation()`) and
+  `panelLabels` in scope there.
 - `tab.new {space, name, mod, props}` makes a tab whose only pane is that mod, and `panes()` reports a
   mod pane's `mod` (`herdr.d.ts`).
 
 ## How to check it works
 
-1. The tab bar shows `+`, the VS Code logo, Files, Changes, Board, then Context.
+1. The tab bar's right side shows the VS Code logo, Files, Changes (when on), Board, then Context.
 2. Click Context: a "Context" tab opens in this space and shows its Base, Memory and Skills sections.
    Click it again: the same tab is selected, no second one.
 3. Go to another space and click Context: that space gets its own Context tab, for its own repo.
-4. `mods/my-tabs/GENERATED.md` lists `context-tab`.
+4. `mods/my-sheet-tabs/GENERATED.md` lists `context-tab`.

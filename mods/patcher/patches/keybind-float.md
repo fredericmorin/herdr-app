@@ -13,12 +13,12 @@ Made on top of: `use-patched-copies` (only for consistency: it touches no line o
 - `layouts/my-main.json`: the `work` column gets a `floating` list holding a `keybind` block.
   The mod draws nothing (0×0); it only has to stay loaded to get `keybind.<name>` (a
   `<mod>.<command>` reaches loaded, shown copies only). On `work` rather than the root's
-  `floating` list (`sync-new-worktrees` changes it) or `status`'s (`tab-history-float`).
+  `floating` list (`sync-new-worktrees` changes it) or `work-bottom`'s (`tab-history-float`).
 - Depends on `mods/keybind` (rules in its `binds.json`; `if.shown` checks a layout node is on
   screen through `layout()`, `if.mod` that the focused pane is a copy of a mod, `do` runs a
   command, `<mod>.<command>` included; its own `board` command) and on the `keybind.*` bindings
   in `keys.json`. The shipped `cmd-n` rule also uses `mods/issue-board`'s `new` command.
-  `board-tab`'s button and `status-ticket-pr`'s ticket run `keybind.board`.
+  `board-tab`'s button runs `keybind.board`.
 
 ## What it expects from Herdr's original
 

@@ -23,7 +23,7 @@ export default class StatusHub extends View {
     });
   }
 
-  // A place my-spaces asked to look at now (a click on the already selected row), at most one.
+  // A place the sidebar (my-sheet-side) asked to look at now (a click on the already selected row), at most one.
   takeLook() {
     const look = shared("status.look");
     if (!look?.where || !(look.at > this.lastLook)) return [];

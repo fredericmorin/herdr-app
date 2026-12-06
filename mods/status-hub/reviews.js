@@ -74,7 +74,7 @@ function prAppearance(pr) {
   // CLEAN is GitHub's own "mergeable now": an empty decision means no review is required.
   if (pr.mergeStateStatus === "CLEAN" && (pr.reviewDecision === "APPROVED" || !pr.reviewDecision))
     return open("ansi2", "Ready to merge", true);
-  // Approved and only waiting on checks: green, with my-spaces' CI ring beside it.
+  // Approved and only waiting on checks: green, with the sidebar's CI ring beside it.
   const approved = pr.reviewDecision === "APPROVED" || !pr.reviewDecision;
   const ci = ciState(pr.statusCheckRollup).ci;
   if (pr.mergeStateStatus === "BLOCKED" && approved && ciUnderway(ci))
@@ -134,7 +134,7 @@ function mrAppearance(state, ci, mr, approved) {
   if (mr.detailed_merge_status === "requested_changes") return open("ansi3", "Changes requested");
   if (mr.detailed_merge_status === "mergeable") return open("ansi2", "Ready to merge", true);
   if (mr.detailed_merge_status === "not_approved") return open("ansi4", "Needs approval");
-  // Approved and only waiting on CI: green, with my-spaces' CI ring beside it.
+  // Approved and only waiting on CI: green, with the sidebar's CI ring beside it.
   if (approved && ciUnderway(ci)) return open("ansi2", `Approved, checks ${ci}`);
   // GitLab re-checks lazily (e.g. after the target branch moves): unknown until it has.
   if (["unchecked", "checking", "preparing", "approvals_syncing"].includes(mr.detailed_merge_status))

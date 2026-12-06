@@ -24,7 +24,8 @@ so a space you close stays closed. Local repos are watched; every repo is looked
 ## What it expects from Herdr's original
 
 - `layouts/main.json`: nothing beyond `use-patched-copies`; the patch turns its single
-  floating entry (`{ "id": "patcher", … }`) into a list of two.
+  floating entry on the root (`{ "id": "patcher", … }`, after `terminal_padding`) into a list
+  of two.
 - `mods/worktree/main.js`:
   - The line `export default class Worktree extends View {`, preceded by a blank line: the
     `claim()` helper and its own `import { shared, setShared } from "herdr";` go right

@@ -10,10 +10,10 @@ line as context). The patch has one line of context (`diff -U1`).
 
 ## What it does
 
-- `my-menu`, `choose()`: an item `["…", "worktree", { space, action: "new" }]` (New worktree)
-  opens `claude-new` as a 780px dialog with `{ space, folder }`, `folder` being the space's
-  place (its first terminal's live folder), instead of `my-worktree`. Done in `choose()`, not
-  on the item, because `open-all-worktrees` changes the item's line.
+- `my-sheet-side`, the space right-click menu: New worktree opens `claude-new` as a 780px
+  dialog with `{ space, folder }`, `folder` being the space's place (its first terminal's live
+  folder), instead of `my-worktree`. Done in the menu's `worktree()` helper, not on the item,
+  because `open-all-worktrees` changes the items' line.
 - `my-new-menu`, `row()`: the row with id `"worktree"` (New worktree…) gets an action that
   opens `claude-new` as a 780px dialog with `{ space, folder }`: the shown space and the
   focused pane's folder, the same target the original passed to the worktree dialog. Done
@@ -22,12 +22,13 @@ line as context). The patch has one line of context (`diff -U1`).
 
 ## What it expects from Herdr's original
 
-- `mods/menu/main.js`:
-  - `items(p, git)`, `case "space"`: New worktree's item has command `"worktree"` and args
-    `{ space: tg.id, action: "new" }`.
-  - `place(s)` (a space's folder) and `spaces` imported from `"herdr"`.
-  - `choose(i, cx)`: `closeOverlay(props()?.overlay);` followed by the
-    `if (it[1] === "worktree") openOverlay(...)` line (as `use-patched-copies` leaves it).
+- `mods/sheet-side/menus.js`, `SidebarMenu.spaceItems()`:
+  - `const { space: id } = this.options;` (the right-clicked space) and the helper
+    `worktree(label, action)`, New worktree being `worktree("New worktree", "new")`.
+  - In the helper, `closeOverlay(props().overlay);` followed by the
+    `openOverlay({ mod: "my-worktree", kind: "dialog",` line (as `use-patched-copies` leaves it):
+    the New case goes between them. `remove-locked-worktrees` changes the line after that one.
+  - `place(s, ps)` imported from `./spaces.js`, `spaces`, `panes` and `openOverlay` from `"herdr"`.
 - `mods/new-menu/main.js`:
   - `row(id, icon, name, action, hint = "", enabled = true)` whose first line is
     `const t = theme();` and whose click calls `action()`.

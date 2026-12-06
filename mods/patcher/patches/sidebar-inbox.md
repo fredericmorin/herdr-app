@@ -3,17 +3,18 @@
 Shows the `inbox` mod (GitLab, GitHub and Linear: what's waiting on you) in `my-main`'s sidebar, under the
 agents list.
 
-Made on top of: `use-patched-copies`. Its hunk has the base's `"mod": "my-agents"` line as
+Made on top of: `use-patched-copies`. Its hunk has the base's `"mod": "my-sheet-side"` line as
 context (it changes no line of the base).
 
 ## What it does
 
 - `layouts/my-main.json`: `sidebar-lists` gets a third block, `inbox`, after `agents`,
-  sized like its siblings (`weight: 1`), with `min: 42`, its header's height, so the mod can
-  fold it to its header (`syncSection`, as `collapsible-sidebar-sections` does for Spaces and
-  Agents). When the sidebar is collapsed to its
-  rail, the mod draws an icon with the unread count instead of the list (it reads the
-  `sidebar` block's width, as `my-spaces` does).
+  sized like its siblings (`weight: 1`), with `min: 36`, its header's height (6 px above a
+  30 px heading, as the Agents list), so the mod can fold it to its header (`syncSection`, as
+  `collapsible-sidebar-sections` does for Spaces and Agents). The column's divider draws the
+  line above it. When the sidebar is folded to its rail, the mod draws an icon with the
+  unread count instead of the list (it reads the `sidebar` block's width: under 160 px, as
+  `my-sheet-side` does).
 - Depends on `mods/inbox` (our own mod: `main.js` draws it, `inbox.py` asks GitLab through
   `glab`, GitHub through `gh`, and Linear through the Board's `linear-mcp.mjs`). Its sources
   are set per project in `projects.json`: `"inbox": { "gitlab": true, "github": true,
@@ -28,8 +29,8 @@ context (it changes no line of the base).
 ## What it expects from Herdr's original
 
 - `layouts/main.json`: a column with `"id": "sidebar-lists"` whose `children` end with the
-  `agents` block, whose last lines are `"content": {`, `"mod": "agents"` (`"my-agents"` after
-  the base), `}`, then the block's closing `}` and the array's `]`. The inbox block is added
+  `agents` block, whose last lines are `"mod": "sheet-side",` (`"my-sheet-side"` after the
+  base), `"props": { "part": "agents" }`, then the block's closing `}` and the array's `]`. The inbox block is added
   after that `}`. If `agents` moves or `sidebar-lists` goes away, put the block after
   whatever list ends the sidebar. Keep its id `inbox`: `mods/inbox/main.js` (`BLOCK`) hides
   it by that id.
@@ -41,5 +42,5 @@ context (it changes no line of the base).
 3. Set `"inbox": { "gitlab": true }` in a project with a GitLab remote: within a second an "Inbox"
    list shows under the agents (it says "Loading…" until the first fetch ends, then lists that
    project's GitLab to-dos and replies).
-4. Collapse the sidebar (the brand bar's button): the list turns into an inbox icon.
+4. Fold the sidebar to its rail (the sidebar button): the list turns into an inbox icon.
 5. Turn it off again: the block goes within a second and the Dock badge clears.

@@ -19,12 +19,9 @@ import { Dialog } from "./dialog.js";
 // whose copy is itself (`to` = `from`) is patched in place: see original().
 const COPIES = [
   { from: "mods/worktree", to: "mods/my-worktree" },
-  { from: "mods/menu", to: "mods/my-menu" },
   { from: "mods/new-menu", to: "mods/my-new-menu" },
-  { from: "mods/spaces", to: "mods/my-spaces" },
-  { from: "mods/tabs", to: "mods/my-tabs" },
-  { from: "mods/agents", to: "mods/my-agents" },
-  { from: "mods/workspace-status", to: "mods/my-workspace-status" },
+  { from: "mods/sheet-side", to: "mods/my-sheet-side" },
+  { from: "mods/sheet-tabs", to: "mods/my-sheet-tabs" },
   { from: "layouts/main.json", to: "layouts/my-main.json" },
   { from: "frame/settings/main.js", to: "frame/settings/main.js" },
 ];
@@ -34,7 +31,7 @@ const FILES = ["frame/settings/projects.js", "frame/settings/folder.svg"];
 const OWN = "mods/patcher/files";
 // patches/<name>.patch, applied in this order. use-patched-copies goes first; each of the
 // others is made on top of it alone, so they apply in any order and fail or get fixed alone.
-const PATCHES = ["use-patched-copies", "project-worktree-settings", "open-all-worktrees", "sync-new-worktrees", "remove-locked-worktrees", "space-git-tail", "space-row-badges", "new-worktree-opens-claude-new", "vscode-button", "worktree-progress", "tab-history-float", "board-tab", "keybind-float", "new-space-here", "settings-projects", "run-status-hub", "spaces-git-from-hub", "status-ticket-pr", "sidebar-inbox", "collapsible-sidebar-sections", "context-tab"];
+const PATCHES = ["use-patched-copies", "project-worktree-settings", "open-all-worktrees", "sync-new-worktrees", "remove-locked-worktrees", "space-git-tail", "space-row-badges", "new-worktree-opens-claude-new", "vscode-button", "worktree-progress", "tab-history-float", "board-tab", "keybind-float", "new-space-here", "settings-projects", "run-status-hub", "spaces-git-from-hub", "sidebar-inbox", "collapsible-sidebar-sections", "context-tab"];
 const LAYOUT = "my-main";
 // Herdr's version (.base) and the patched one installed (.out) of each in-place file. Hidden,
 // so writing them doesn't reload the mod.
@@ -150,9 +147,24 @@ async function check(home, root, c) {
   if (c.from.endsWith(".json")) {
     try { JSON.parse(await readTextFile(built)); } catch (error) { c.error = `Not valid JSON: ${error}`; }
   } else if (isMod(c) || screen(c)) {
-    const r = await exec("herdr-app", ["check", isMod(c) ? built : `${root}/${screen(c)}`], { timeout: 120_000 });
-    if (r.code !== 0) c.error = out(r) || "herdr-app check failed.";
+    const target = isMod(c) ? built : `${root}/${screen(c)}`;
+    const r = await exec("herdr-app", ["check", target], { timeout: 120_000 });
+    if (r.code !== 0 && !(screen(c) && await failsLikeHerdrs(home, root, c, out(r).replaceAll(target, ""))))
+      c.error = out(r) || "herdr-app check failed.";
   }
+}
+
+// Whether Herdr's own screen, unpatched, fails herdr-app check with the same error: then the patched
+// one is no worse. Herdr 0.1.20's Settings imports unavailableLayoutOptions, which check lacks.
+async function failsLikeHerdrs(home, root, c, error) {
+  const from = await original(home, c);
+  if (from.error) return false;
+  const s = screen(c);
+  const dir = `${root}/.herdr/${s}`;
+  const made = await exec("sh", ["-c", 'mkdir -p "$1" && cp -R "$2/." "$1" && cp "$3" "$4"', "sh", dir, `${home}/${s}`, from.file, `${root}/.herdr/${c.from}`]);
+  if (made.code !== 0) return false;
+  const r = await exec("herdr-app", ["check", dir], { timeout: 120_000 });
+  return r.code !== 0 && out(r).replaceAll(dir, "") === error;
 }
 
 async function report(patches, copies) {

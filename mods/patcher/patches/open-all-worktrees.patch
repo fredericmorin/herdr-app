@@ -1,48 +1,17 @@
-diff -ru a/mods/menu/main.js b/mods/menu/main.js
---- a/mods/menu/main.js	2026-11-24 09:41:10
-+++ b/mods/menu/main.js	2026-11-24 09:41:10
-@@ -64,7 +64,7 @@
-     case "space":
-       return [
-         ["Rename", "space.rename", { id: tg.id }],
--        ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
-+        ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }], ["Open all worktrees", "worktree", { space: tg.id, action: "open-all" }]] : []),
-         ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
-         ["Close", "space.close", { id: tg.id }],
-       ];
-diff -ru a/mods/new-menu/main.js b/mods/new-menu/main.js
---- a/mods/new-menu/main.js	2026-11-24 09:41:10
-+++ b/mods/new-menu/main.js	2026-11-24 09:41:10
-@@ -50,7 +50,7 @@
-     const space = spaces().find(s => s.active);
-     const installed = this.agents.filter(a => a.installed);
+diff -ru -U1 a/mods/new-menu/main.js b/mods/new-menu/main.js
+--- a/mods/new-menu/main.js	2026-12-06 18:15:26
++++ b/mods/new-menu/main.js	2026-12-06 18:15:41
+@@ -88,3 +88,3 @@
      const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
 -    return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
 +    return v_flex().min_h(0).w_full().h(Math.min(522, 198 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
        .id("new-menu").track_focus(this.handle)
-       .on_key_down((e) => {
-         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
-@@ -68,6 +68,7 @@
-       .child(div().h(1).mx(4).my(5).bg(t.border))
-       .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new"), shortcut("space.new")))
+@@ -106,3 +106,4 @@
        .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
 -      .child(this.row("worktree-open", svg("mods/workspace-chrome/branch.svg").size(14), "Open worktree\u2026", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)));
 +      .child(this.row("worktree-open", svg("mods/workspace-chrome/branch.svg").size(14), "Open worktree\u2026", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open" } }), "", Boolean(space)))
 +      .child(this.row("worktree-open-all", svg("mods/workspace-chrome/branch.svg").size(14), "Open all worktrees", () => openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "open-all" } }), "", Boolean(space)));
    }
- }
-diff -ru a/mods/tabs/main.js b/mods/tabs/main.js
---- a/mods/tabs/main.js	2026-11-24 09:41:10
-+++ b/mods/tabs/main.js	2026-11-24 09:41:10
-@@ -147,7 +147,7 @@
-       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
-         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
-         .children(shown.map(item)))
--      .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 })))
-+      .child(button("tab-new", "+", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 543 })))
-       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
 diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
 --- a/mods/worktree/main.js	2026-11-24 09:41:10
 +++ b/mods/worktree/main.js	2026-11-24 09:42:20
@@ -89,3 +58,19 @@ diff -ru a/mods/worktree/main.js b/mods/worktree/main.js
    }
  
    async remove(cx) {
+diff -ru -U1 a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
+--- a/mods/sheet-side/menus.js	2026-12-06 18:15:26
++++ b/mods/sheet-side/menus.js	2026-12-06 18:15:41
+@@ -125,3 +125,3 @@
+       command("Rename", "square-pen", "space.rename"),
+-      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
++      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open"), worktree("Open all worktrees", "open-all")] : []),
+       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
+diff -ru -U1 a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
+--- a/mods/sheet-tabs/main.js	2026-12-06 18:15:26
++++ b/mods/sheet-tabs/main.js	2026-12-06 18:15:41
+@@ -271,3 +271,3 @@
+       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
+-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 }))))
++        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 543 }))))
+       .child(div().flex_1())

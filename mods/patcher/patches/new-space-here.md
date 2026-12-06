@@ -8,31 +8,32 @@ Made on top of: `use-patched-copies`. Copied from flozero/herdr-mods (made there
 `new-worktree-dialog`) and rebuilt on this base. Hunks use one line of context so it
 applies in any order with the other patches: `new-menu`'s New space row (`open-all-worktrees` changes the
 rows two lines below it; its own `new-menu` hunks also use one line of context for this),
-and `spaces`' sidebar + button (`collapsible-sidebar-sections` changes the `"Spaces"` title two
-lines above it, also with one line of context).
+and `sheet-side`'s Spaces + button (`collapsible-sidebar-sections` changes the `"Spaces"` heading
+two lines above it, also with one line of context).
 
 ## What it does
 
 - `my-new-menu` (+ in the tab bar): New space passes `{ folder, machine }`.
-- `my-menu` (the menu with New space, Keybinds, Theme): the same. `my-main` sets `"terminal_menu": "my-menu"` so the menus Herdr opens itself are the copy too.
-- `my-spaces`: the + at the top of the sidebar, and each machine group's + when the shown
-  space is on that machine.
+- `my-sheet-side`: the + beside the sidebar's Spaces heading, and each machine group's + (and
+  its "New space there" row) when the shown space is on that machine.
+- Herdr's space right-click menu has no New space item since 0.1.19, and the footer's machine
+  menu makes a space only on a machine with none, so neither is changed.
 
 ## What it expects from Herdr's original
 
-- `layouts/main.json`: the root's `"background": "canvas",` line followed by
-  `"terminal_padding": [` (`terminal_menu` goes between them).
-- `mods/new-menu/main.js`: `const KNOWN = "new-menu.agents";` (`here()` goes after it) and
-  the row `"New space", () => run("space.new"), shortcut("space.new")`. `spaces` and `panes`
-  are imported.
-- `mods/menu/main.js`: `place(s)` ending `|| s.folder;` then `}` (`here()` goes after it) and
-  the item `["New space", "space.new", {}]`.
-- `mods/spaces/main.js`: `place(s, ps)` ending `|| s.folder;` then `}` (`here()` goes after
-  it), the sidebar's `.on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg")…`
-  and the machine rows' two `run("space.new", { machine: m ?? "" })`.
+- `mods/new-menu/main.js`: `const KNOWN = "new-menu.agents";` and a blank line, then the
+  functions (`here()` goes before `function shortcut(name)`), and the row
+  `"New space", () => run("space.new"), shortcut("space.new")`. `spaces` and `panes` are imported.
+- `mods/sheet-side/spaces.js`: the exported `place(s, ps)` ending `|| s.folder;` then `}`
+  (`here()`, exported, goes after it), and the machine rows' two
+  `run("space.new", { machine: m ?? "" })` (the header's + and the empty group's row).
+  `spaces` and `panes` imported from `"herdr"`.
+- `mods/sheet-side/main.js`: the import `import { SpaceList } from "./spaces.js";` (`here`
+  is added to it) and `spaceList()`'s
+  `this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))`.
 
 ## How to check it works
 
 - `cd` somewhere in a terminal, click a mod pane (Files), then + → New space: the new
   space's terminal starts in that folder.
-- The same with the + at the top of the sidebar.
+- The same with the + beside the sidebar's Spaces heading, and a machine group's +.

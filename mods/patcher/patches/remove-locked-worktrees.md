@@ -31,8 +31,8 @@ In `mods/worktree` → `my-worktree` (the Remove worktree dialog):
   branch or remote", or its "will be lost" warning; a detached checkout has no row. A lock's JSON reason with an
   `owner` (Supacode's `{"owner":"supacode",…}`) reads as "by <owner>"; any other reason shows
   in parentheses.
-- `mods/menu` → `my-menu`: Remove worktree opens the dialog at 440×380 (Herdr's worktree
-  dialogs are 440×260), so four rows with wrapped warnings fit.
+- `mods/sheet-side` → `my-sheet-side`, the space right-click menu: Remove worktree opens the
+  dialog at 440×380 (Herdr's worktree dialogs are 440×260), so four rows with wrapped warnings fit.
 - Enter works as soon as the repo is known (about 0.1 s), without waiting for the checks
   (`git status` takes seconds on a big repo). Enter while they run waits for them:
   - all clean (or only risks already shown when Enter was pressed): it removes, without
@@ -60,8 +60,8 @@ In `mods/worktree` → `my-worktree` (the Remove worktree dialog):
   longer stops anything.
 - `my-main.json`: a floating block `worktree-jobs` on the `sidebar-footer` node (not the root,
   whose floating list `use-patched-copies` and `sync-new-worktrees` own). It draws nothing.
-- `my-main.json`: a block `worktree-jobs-status` in `sidebar-lists`, between `spaces` and
-  `agents`, `"hidden": true`, 32 px, showing `mods/worktree-jobs-status` (a personal mod).
+- `my-main.json`: a block `worktree-jobs-status` in `sidebar-lists`, between the `spaces` and
+  `agents` blocks, `"hidden": true`, 32 px, showing `mods/worktree-jobs-status` (a personal mod).
   `worktree-jobs` shows it while jobs run (`layout.show`, `layout.resize` to a 24 px row per
   job plus 8) and hides it when the last one ends; it lists them ("⠋ Removing qqq · 12s") from
   the shared value `worktree-jobs.running`. It's a separate block from the runner because a
@@ -114,18 +114,21 @@ the equivalent code now lives.
 - `lockedBy()`'s end is followed by the `queueRemoval()` helper and its own
   `import { shared as sharedValue, setShared as setSharedValue }` (aliased: `sync-new-worktrees`
   imports `shared` and `setShared` under their own names).
-- `mods/menu/main.js` `choose(i, cx)`: `if (!it) return;` then
-  `closeOverlay(props()?.overlay);` and the `if (it[1] === "worktree") openOverlay({ … width: 440, height: 260 … })`
-  line. The Remove case goes between the first two, with its own `closeOverlay`, and returns:
-  `new-worktree-opens-claude-new` inserts its New case right after the `closeOverlay` line, so
-  this hunk is written with one line of context (`diff -U1`) to stay clear of it.
+- `mods/sheet-side/menus.js`, `SidebarMenu.spaceItems()`'s `worktree(label, action)` helper:
+  `closeOverlay(props().overlay);`, the `openOverlay({ mod: "worktree", kind: "dialog",` line
+  (`my-worktree` after the base), then
+  `...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),`, which gets
+  a `"remove"` case. `new-worktree-opens-claude-new` inserts its New case right after the
+  `closeOverlay` line, so this hunk is written with one line of context (`diff -U1`).
 - `layouts/main.json`: the node `"id": "sidebar-footer"`, `"type": "block"`; the floating
-  list goes right after its type. In `sidebar-lists`' children, the `spaces` block (ending with
-  `"mod": "my-spaces"` from `use-patched-copies`, the only lines shared with it, as context)
-  followed by the `agents` block; the status block goes between them.
-- `render()`: the remove warnings `.when(remove && this.dirty, …)` and
+  list goes right after its type. In `sidebar-lists`' children, the `spaces` block followed by
+  the `agents` block (both `sheet-side` blocks, told apart by `props.part`); the status block
+  goes between them. The hunk's context is only the lines between the two blocks.
+- `render()`: after the detail line (`.when(r !== null || !this.error, … detail …)` since 0.1.20),
+  the remove warnings `.when(remove && this.dirty, …)` and
   `.when(remove && this.unpushed.length > 0, …)` are replaced by `renderChecks(t)`, shown
-  while the repo is unknown or a linked worktree, keeping their
+  while the repo is unknown or a linked worktree (not after an error: `repoOf()` and
+  `checkouts()` throw since 0.1.20, and `init()`'s catch sets `this.repo = null`), keeping their
   texts and `t.blocked` color; ✓ uses `t.done`. `div().frames(…)` makes the spinner, as in the
   dialog's own "working…".
 

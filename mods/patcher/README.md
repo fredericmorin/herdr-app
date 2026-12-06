@@ -24,7 +24,10 @@ The patcher copies every original to a temporary folder at its own path
 (exact context, no fuzz), checks each copy that differs from the installed one
 (`herdr-app check` for a mod, valid JSON for a layout) and installs those. A file under
 `frame/<screen>/` is checked with its whole screen: Herdr's folder, with the patched file and
-`FILES` over it, goes through `herdr-app check`.
+`FILES` over it, goes through `herdr-app check`. When that fails, Herdr's own screen (its
+unpatched file) is checked too, and a patched screen that fails with exactly the same error is
+accepted: Herdr 0.1.20's Settings screen fails the check by itself (it imports
+`unavailableLayoutOptions`, which the check's `herdr` module lacks).
 
 An in-place file is Herdr's version until the patcher installs over it. The patcher keeps
 Herdr's version in `.in-place/<file>.base` and what it installed in `.in-place/<file>.out`:
@@ -113,7 +116,7 @@ When Herdr updates and a patch fails:
    ```sh
    H=~/.config/herdr-app; P=$H/mods/patcher/patches
    cd "$(mktemp -d)" && mkdir -p a/mods a/layouts
-   cp -R $H/mods/worktree $H/mods/menu $H/mods/new-menu $H/mods/spaces $H/mods/tabs a/mods/
+   cp -R $H/mods/worktree $H/mods/new-menu $H/mods/sheet-side $H/mods/sheet-tabs a/mods/
    cp $H/layouts/main.json a/layouts/
    mkdir -p a/frame/settings && cp $H/mods/patcher/.in-place/frame/settings/main.js.base a/frame/settings/main.js   # only for settings-projects
    (cd a && git apply $P/use-patched-copies.patch)   # leave out when fixing the base itself

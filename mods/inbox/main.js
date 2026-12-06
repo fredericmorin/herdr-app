@@ -480,8 +480,6 @@ export default class Inbox extends View {
       .id("inbox-rail")
       .size_full()
       .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
       .items_center()
       .pt(12)
       .gap(4)
@@ -538,7 +536,8 @@ export default class Inbox extends View {
   // unfolded. Checked on every draw: the layout comes back unfolded at start and when it reloads.
   // The rail shows the inbox, folded or not. Returns whether the list is folded away.
   syncSection(collapsed) {
-    const head = 42;
+    // The header's height: 6 above the 30 px heading, as the sidebar's Agents list (my-sheet-side).
+    const head = 36;
     const fold = this.sectionFolded && !collapsed;
     const node = find(layout(), BLOCK);
     if (!node) return fold;
@@ -581,16 +580,13 @@ export default class Inbox extends View {
       .size_full()
       .min_h(0)
       .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
       .text_size(13)
       .child(
         h_flex()
           .id("inbox-header")
           .px(16)
-          .h(41)
-          .pt(14)
-          .pb(5)
+          .mt(6)
+          .h(30)
           .flex_none()
           .items_center()
           .justify_between()

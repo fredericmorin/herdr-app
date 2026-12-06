@@ -1,10 +1,11 @@
-diff -ru -U1 a/mods/tabs/main.js b/mods/tabs/main.js
---- a/mods/tabs/main.js	2026-12-02 14:08:09
-+++ b/mods/tabs/main.js	2026-12-02 14:08:12
-@@ -152,2 +152,6 @@
-       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-+      // Board: shows the focused space's Board tab, made if it has none (`keybind.board`, mods/keybind).
-+      .child(h_flex().id("board-tab").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-+        .text_size(12).bg(t.chrome).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-+        .on_click(() => run("keybind.board")).child(svg("mods/issue-board/board.svg").size(14)).child("Board"))
-       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+diff -ru -U1 a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
+--- a/mods/sheet-tabs/main.js	2026-12-06 18:17:58
++++ b/mods/sheet-tabs/main.js	2026-12-06 18:17:58
+@@ -276,2 +276,7 @@
+         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
++        // Board: shows the focused space's Board tab, made if it has none (`keybind.board`, mods/keybind).
++        .child(h_flex().id("board-tab").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
++          .accessibility_label("Board").when(!panelLabels, el => el.tooltip("Board"))
++          .text_size(12.5).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
++          .on_click(() => run("keybind.board")).child(svg("mods/issue-board/board.svg").size(14)).when(panelLabels, el => el.child("Board")))
+         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()

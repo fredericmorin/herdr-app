@@ -5,42 +5,45 @@ counts, `+12 −3`, at the right with ahead/behind.
 
 Made on top of: `use-patched-copies`. One patch, not two: the branch's growth and the
 counts' insertion are adjacent lines of the same chain in `gitTail`, so separate patches
-would each break the other's context.
+would each break the other's context. Its hunks have one line of context (`diff -U1`), clear of
+`space-row-badges`' and `spaces-git-from-hub`'s lines in the same file.
 
 ## What it does
 
-- `my-spaces`, branch beside the name: the tail's repo · branch text grows to fill the
-  row (`flex_1`), so it sits right after the name and everything after it is pushed to
-  the right edge. What it shows is unchanged: master, main and a branch repeating the
+- `my-sheet-side` (the Spaces list), branch beside the name: the tail's repo · branch text grows to fill the
+  row (`flex_1`, and without Herdr's `max_w(110)`), so it sits right after the name (and the
+  Claude icons) and everything after it is pushed to the right edge. What it shows is unchanged: master, main and a branch repeating the
   name still go unsaid. A PR badge after the tail (`space-row-badges`) stays at the right.
-- `my-spaces`, worktrees: a worktree row (nested under its repo's space) reads as its
+- `my-sheet-side`, worktrees: a worktree row (nested under its repo's space) reads as its
   branch in the name's place, with the space's own name in the tail's dim branch spot:
   `feature/login  test3`. Unchanged when the branch is the space's name or detached. Only
   the drawn row changes: the PR lookup, the menu and drag still use the real space and
   branch.
-- `my-spaces`, line counts: `added` / `removed` from shared `status.git` (the status
+- `my-sheet-side`, line counts: `added` / `removed` from shared `status.git` (the status
   hub's `git diff --numstat HEAD`: uncommitted lines, staged and unstaged; untracked files
   aren't counted, a repo with no commit yet shows none). The tail shows them as green `+N`
-  and red `−N` before ahead/behind, only when not zero. The patch computes nothing.
+  and red `−N` before ahead/behind (which Herdr draws dim since 0.1.19), only when not zero. The patch computes nothing.
 - The counts refresh when the hub's do: after a command or an agent's turn ends, on any
   change in the repo's git folder, and on its 60-second fallback. Saving a file alone
   doesn't refresh them. `this.git` is the hub's map through `spaces-git-from-hub`.
 
 ## What it expects from Herdr's original
 
-- `mods/spaces/main.js`: `g` (a row's `this.git[where(…)]` entry) carries `added` and
-  `removed`; they come from `status.git` (`mods/status-hub/README.md`).
-- `row({ w, i, g, tree }, t)`: destructured parameters it may reassign at its top, with
-  the name drawn from `w.name` and `g` passed on to `gitTail`. The patch replaces `w` and
+- `mods/sheet-side/spaces.js` (`SpaceList`): `g` (a row's `this.git[key]` entry, `key` the
+  space's location key, the hub's `where`) carries `added` and `removed`; they come from
+  `status.git` (`mods/status-hub/README.md`).
+- `row({ w, i, g, tree }, t, fill, fromIndex, sp)`: destructured parameters it may reassign at
+  its top (before `const on = w.active;`), with the name drawn from `w.name` and `g` passed on
+  to `gitTail`. The patch replaces `w` and
   `g` with copies for a worktree row (`tree` set): `w.name` becomes `g.branch`, and
   `g.worktree` carries the space's name. The copies keep every other field, so
   `space-row-badges`'s badge (which reads `g?.branch` and `place(w, …)`) still matches.
 - `gitTail(g, tree, name, t)`: the line
-  `const where = [repo, branch].filter(Boolean).join(" · ");`, which becomes
+  `const where = [repo, branch].filter(Boolean).join(" \u00b7 ");`, which becomes
   `g.worktree ?? …`. Also a `flex_auto()` `h_flex()` chain containing
-  `.when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))`
-  directly followed by `.when(g.ahead > 0, …)`. The patch adds `.flex_1()` to that `div`
-  and the two counts between the lines.
+  `.when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))`
+  directly followed by `.when(g.ahead > 0, …)`. The patch swaps `max_w(110)` for `flex_1()`
+  on that `div` and adds the two counts between the lines.
 
 ## How to check it works
 

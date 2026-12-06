@@ -65,11 +65,13 @@ When a patch or mod adds a setting to `projects.json`, add it here too (a flag l
 `frame/settings/main.js`. If Herdr renames or rewrites these, put the same hooks where the
 equivalent code now lives.
 
-- The `import { … } from "herdr";` line (line 5): the `ProjectsSection` import goes right after it.
+- The `import { … } from "herdr";` line (line 5, ending `notify, window } from "herdr";`): the
+  `ProjectsSection` import goes right after it.
 - `SECTIONS`: an array of `{ id, title, icon }`, with `icon` naming `frame/settings/<icon>.svg`
   (through `I()`). The Projects entry goes after `machines`.
-- `init()`: the run of `this.machine… = null;` assignments ending `this.machineNotice = null;`, then
-  `this.handle = cx.focus_handle();`. `new ProjectsSection(this, cx)` goes between them.
+- `init()`: the run of `this.machine… = null;` assignments, then (since 0.1.19)
+  `this.wslDistros = [];` and `this.wslListError = null;`, then `this.handle = cx.focus_handle();`.
+  `new ProjectsSection(this, cx)` goes right before the `this.handle` line.
 - The nav's `on_click` in `render()`: the line
   `if (s.id === "machines") cx.spawn(async (cx) => { await this.loadMachines(); cx.notify(); });`,
   after which the Projects reload goes.
@@ -80,7 +82,11 @@ equivalent code now lives.
     `projects.js`'s own);
   - `person`, settings.json parsed (for `worktrees.directory`, the Folder row's default).
 - `herdr-app check` of `frame/settings` with both files must pass: the patcher checks the whole
-  screen folder, copied from Herdr's with the patched `main.js` and our files over it.
+  screen folder, copied from Herdr's with the patched `main.js` and our files over it. On Herdr
+  0.1.20 Herdr's own Settings screen fails the check (it imports `unavailableLayoutOptions`,
+  which the check's `herdr` module lacks), so the patcher accepts the patched screen when Herdr's
+  unpatched one fails with exactly the same error (`failsLikeHerdrs` in `main.js`). That error
+  stops the check at import, before our code runs: try the Projects section in the app.
 - Outside Settings: `mods/status-hub/board/linear-mcp.mjs` (`call <tool> <json>`, printing one JSON line
   `{ok, value}` or `{ok: false, status, error}`), Vikunja's MCP at `https://todo.endor.one/api/v2/mcp`,
   shared `status.board` (`spaces[].repo`/`key`, `boards[key].columns[].title`, for the Columns chips),

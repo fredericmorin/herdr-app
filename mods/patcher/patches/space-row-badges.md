@@ -4,7 +4,8 @@ Shows each space's pull request (GitHub) or merge request (GitLab) at the right 
 from the status hub's `status.reviews`, and a Claude icon per Claude Code session in the
 space right after its name. Adapted from Better Sidebar (github.com/munza/herdr-mods, Apache 2.0).
 
-Made on top of: `use-patched-copies`. Depends on `mods/status-hub` (patch `run-status-hub`),
+Made on top of: `use-patched-copies`. Its `spaces.js` hunks have one line of context
+(`diff -U1`), clear of `space-git-tail`'s and `spaces-git-from-hub`'s. Depends on `mods/status-hub` (patch `run-status-hub`),
 which finds the PRs/MRs (gh, glab) and publishes them; the copy runs no git, gh or glab.
 The Claude icons are in this patch, not one of their own: they go between the name and the
 tail, next to the tail line this patch changes for the badge, so separate patches would each
@@ -12,7 +13,7 @@ break the other's context.
 
 ## What it does
 
-- `my-spaces`: new file `pr-status.js` with the badge only, `prBadge(id, entry, t)`, drawing
+- `my-sheet-side` (the Spaces list): new file `pr-status.js` with the badge only, `prBadge(id, entry, t)`, drawing
   a hub entry `{ branch, items, error? }` (shape in `mods/status-hub/README.md`). Each row
   with an item ends with its icon (`mods/status-hub/icons/<look.icon>.svg`) and `#42`
   (GitHub) or `!42` (GitLab) in `theme()[look.tone]`: green Open, gray Draft, purple Merged,
@@ -38,7 +39,7 @@ break the other's context.
   changes nothing there. A click on another row selects it, and the hub looks at it then.
 - A row shows the hub's entry only while its `branch` equals the row's git branch
   (`g?.branch`), so a branch switch hides the old badge at once, before the hub looks again.
-- `my-spaces`, Claude icons: new file `claude-icons.js`, `claudeIcons(space, t)`. For every
+- `my-sheet-side`, Claude icons: new file `claude-icons.js`, `claudeIcons(space, t)`. For every
   agent in `agents()` whose `space` is the row's and whose `program.key` is `claude`, one
   12px icon (the program table's `program.icon`: `icons/claude.svg` unless `programs.json`
   changes it), 3px apart, in the agents list's order, right after the space's name and
@@ -64,26 +65,28 @@ break the other's context.
 
 ## What it expects from Herdr's original
 
-- `mods/spaces/main.js`:
-  - The `import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared,
-    setShared, watchFolder, window, layout } from "herdr";` line: the patch's own import
-    goes on the line after it (both imports: `prBadge`, `claudeIcons`). Relies on `shared`
-    and `panes` being imported there.
-  - `row(...)`: the line
+- `mods/sheet-side/spaces.js` (`SpaceList`):
+  - The `import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared,
+    watchFolder, window, checking, layoutOptions } from "herdr";` line: the patch's own imports
+    go on the line after it (`prBadge`, `claudeIcons`). Relies on `shared`, `setShared` and
+    `panes` being imported there, and on the module's `place(s, ps)`.
+  - `row({ w, i, g, tree }, t, fill, fromIndex, sp)`: the line
     `.child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),` as the last child of
     the row's `h_flex()`, closing `row()`, right after the name's
-    `.child(div().flex_initial()….child(w.name))`. The Claude icons (`claudeIcons(w.id, t)`;
-    `w.id` is the real space's id even on a worktree row, where `space-git-tail` copies `w`
-    but keeps `id`) go between the two, the badge after the tail, and a `review(w, g)` method
-    right after `row()`. It reads `shared("status.reviews")?.[where(w, panes())]`
-    with the module-level `where()`. The row's own `on_mouse_down` / `on_mouse_up` drive
-    drag and select, so the badge stops modified presses.
+    `.child(div().flex_initial()….child(emoji && !tree ? … : w.name))`. The Claude icons
+    (`claudeIcons(w.id, t)`; `w.id` is the real space's id even on a worktree row, where
+    `space-git-tail` copies `w` but keeps `id`) go between the two, the badge after the tail,
+    and a `review(w, g)` method right after `row()`. It reads
+    `shared("status.reviews")?.[JSON.stringify([w.machine ?? null, place(w, panes())])]`: the
+    hub's `where`, the same key as the list's location key. The row's own `on_mouse_down` /
+    `on_mouse_up` drive drag and select, so the badge stops modified presses.
   - `row(...)`'s `on_mouse_up("left", ...)` ending in
     `} else if (from === w.id) run("space.select", { id: w.id });`, with `const on = w.active;`
-    earlier in `row()`: the already-selected case goes in a branch before it. Relies on
-    `setShared` being imported.
-- Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-spaces/halo.svg`
-  (this patch's own file; the path names the copy, not Herdr's `spaces`).
+    earlier in `row()`: the already-selected case goes in a branch before it.
+  - The row is `h(30)` (`h(28)` for a worktree) with `gap(9)`: the working ring's 16px box and
+    the focused session's 22px box fit.
+- Icon paths are `mods/status-hub/icons/…`, the hub's own, and `mods/my-sheet-side/halo.svg`
+  (this patch's own file; the path names the copy, not Herdr's `sheet-side`).
 - `herdr`'s `agents()` with `space`, `pane` (the same ids as `spaces()`), `status`, `focused` (true
   for the one agent with the keyboard, not one per space) and `program.key`, `program.icon`,
   `program.tint`; `pane.focus {pane}` switching to the pane's space and tab; `theme().foreground` as `#rrggbb` (anything else draws the sides solid).
@@ -112,4 +115,4 @@ break the other's context.
   non-Claude pane has the keyboard.
 - Click a Claude icon in another space's row (or one in another tab of this space): that space and
   tab show, and that session has the keyboard (its icon gets the box).
-- Narrow the sidebar under 160px: the rail shows no icons.
+- Fold the sidebar to its rail (the sidebar button): the rail shows no icons.

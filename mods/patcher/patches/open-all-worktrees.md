@@ -3,7 +3,10 @@
 An **Open all worktrees** item in the space right-click menu and the tab bar's + menu:
 it opens a space for every checkout of the repo that doesn't have one yet.
 
-Made on top of: `use-patched-copies` (it shares lines with it in `new-menu` and `tabs`).
+Made on top of: `use-patched-copies` (it changes the base's + line in `sheet-tabs` again). Its
+`new-menu`, `sheet-side` and `sheet-tabs` hunks have one line of context (`diff -U1`): the lines
+around them belong to `new-space-here`, `new-worktree-opens-claude-new`, `remove-locked-worktrees`
+and `vscode-button`.
 
 ## What it does
 
@@ -11,11 +14,11 @@ Made on top of: `use-patched-copies` (it shares lines with it in `new-menu` and 
   repo's checkouts like Open worktree, opens a background space (`focus: false`) for each
   one without a space, the main checkout first so the others nest under it, and closes. If
   every checkout is already open, it posts the toast "All worktrees of <repo> are already open".
-- `my-menu`: the space menu gets Open all worktrees after Open worktree (only in git repos,
-  like the other worktree items); it opens the 440×260 dialog.
+- `my-sheet-side`, the space right-click menu: Open all worktrees after Open worktree (only in
+  git repos, like the other worktree items); it opens the 440×260 dialog.
 - `my-new-menu`: an Open all worktrees row after Open worktree… (disabled with no space
   shown), and the menu grows by one 31px row.
-- `my-tabs`: the + menu's popup grows from 512 to 543px to fit that row.
+- `my-sheet-tabs`: the + menu's popup grows from 512 to 543px to fit that row.
 
 ## What it expects from Herdr's original
 
@@ -30,15 +33,15 @@ Made on top of: `use-patched-copies` (it shares lines with it in `new-menu` and 
     finds the space showing a checkout; `this.close()` closes the dialog.
   - `open(c)`, ending `else run("space.new", { folder: c.path, machine: this.on ?? "" });`:
     `openAll()` is inserted after it.
-- `mods/menu/main.js`: `items()`, `case "space":`, the git-only row
-  `...(git ? [["New worktree", "worktree", …], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : [])`;
-  items are `[label, command, args]` and `"worktree"` opens the worktree dialog with args as
-  props. `choose()` gives every action but `"open"` the 440×260 dialog.
+- `mods/sheet-side/menus.js`: `SidebarMenu.spaceItems()`, the git-only line
+  `...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),`;
+  `worktree(label, action)` opens the worktree dialog with `{ space, action }`, 440×260 for every
+  action but `"open"`.
 - `mods/new-menu/main.js`:
   - The root's height `h(Math.min(491, 167 + … * 31))`: the patch adds 31 to both numbers.
   - The chain ends with the Open worktree… row (`this.row("worktree-open", …)`, already
     pointing at `my-worktree`) and `));`: the new row goes after it and takes the `));`.
-- `mods/tabs/main.js`: the + button's popup `height: 512`. It must stay 21px above
+- `mods/sheet-tabs/main.js`: the + button's popup `height: 512`. It must stay 21px above
   new-menu's largest height (Herdr 491 → 512, patched 522 → 543); if Herdr changes it, keep
   the patched one 31px above Herdr's.
 

@@ -80,7 +80,7 @@ export default class ClaudeFork extends View {
       return;
     }
     // The worktree branches off the repo of the folder Claude started in.
-    const request = { space: target.space, folder, argv };
+    const request = { space: target.space, folder, argv, focus: false };
     const branch = this.branch.value().trim();
     if (branch) request.branch = branch;
     openOverlay({ mod: "worktree-request", kind: "dialog", width: 340, props: { request } });

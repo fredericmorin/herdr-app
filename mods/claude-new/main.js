@@ -233,7 +233,7 @@ export default class ClaudeNew extends View {
       else run("tab.new", { space: this.target?.space, folder: this.target?.cwd, argv });
       return;
     }
-    const request = { space: this.target?.space, folder: this.target?.cwd, argv, branch };
+    const request = { space: this.target?.space, folder: this.target?.cwd, argv, branch, focus: false };
     openOverlay({ mod: "worktree-request", kind: "dialog", width: 340, props: { request } });
   }
 

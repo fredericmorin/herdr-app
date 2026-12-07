@@ -29,7 +29,8 @@ so the project's projects.json setup runs before Claude starts.
   --fresh       start a new Claude session instead of forking this one's history
   -m, --model   model for the new session (passed as claude --model, e.g. opus)
   --effort      effort level for the new session (passed as claude --effort)
-  --background  accepted, no effect: Herdr shows each new worktree space
+  --background  keep the shown space: the new worktree space opens without being shown
+                (default: it's shown)
   -- prompt...  free text sent to the new session as its first message;
                 any words that are not options are taken as the prompt too
   --args-stdin  read the whole argument string from stdin instead, so shell
@@ -74,7 +75,7 @@ if [ "${1:-}" = "--args-stdin" ]; then
   set -- ${ARGV[@]+"${ARGV[@]}"}
 fi
 
-NAME="" PROMPT="" FRESH="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE=""
+NAME="" PROMPT="" FRESH="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE="" BACKGROUND=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -b|--branch) BRANCH="$2"; shift 2 ;;
@@ -87,7 +88,7 @@ while [ $# -gt 0 ]; do
     --fresh) FRESH=1; shift ;;
     -m|--model) MODEL="$2"; shift 2 ;;
     --effort) EFFORT="$2"; shift 2 ;;
-    --background) shift ;;
+    --background) BACKGROUND=1; shift ;;
     -h|--help) usage ;;
     --) shift; PROMPT="$*"; break ;;
     -*) usage ;;
@@ -241,10 +242,11 @@ initializing() {
     END { exit !found }'
 }
 
-jq -n --arg space "$SPACE" --arg folder "$TOP" --arg branch "$BRANCH" --arg name "$NAME" \
+jq -n --arg space "$SPACE" --arg folder "$TOP" --arg branch "$BRANCH" --arg name "$NAME" --arg bg "$BACKGROUND" \
   --argjson argv "$(printf '%s\0' "${CMD[@]}" | jq -Rs 'split("\u0000")[:-1]')" \
   '{created: (now * 1000 | floor), space: $space, folder: $folder, branch: $branch, argv: $argv}
-   + (if $name != "" then {tab: $name} else {} end)' > "$REQUEST"
+   + (if $name != "" then {tab: $name} else {} end)
+   + (if $bg != "" then {focus: false} else {} end)' > "$REQUEST"
 herdr-app do mod.open --name worktree-request >/dev/null || fail "herdr-app couldn't open worktree-request"
 
 # The dialog queues the creation and closes; the queued job registers the checkout within
@@ -276,5 +278,5 @@ else
   echo "branch:         $BRANCH (an existing branch)"
 fi
 echo "worktree:       $WT_PATH"
-echo "space:          a new space, under the repo's space"
+echo "space:          a new space, under the repo's space${BACKGROUND:+, in the background}"
 echo "command:        $(printf '%q ' "${CMD[@]}")"

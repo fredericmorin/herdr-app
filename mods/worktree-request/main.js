@@ -12,8 +12,8 @@
 //   checkouts } for a branch already checked out) and runs `herdr-app do mod.open --name worktree-request`.
 //   Programs outside the app go through worktree.sh (the herdr-new / herdr-fork skills,
 //   fanout-run-step's spawn.sh), never through that file.
-// Every request starts a Claude session: its new space opens in the background (focus: false),
-// so the work on screen keeps the keyboard.
+// Every request starts a Claude session. Its new space is shown unless the request has
+// focus: false (claude-new, claude-fork, worktree.sh --background), which keeps the shown space.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { home, appHome, exec, run, readTextFile, openOverlay, props, closeOverlay, notify, theme, spaces, panes, checking } from "herdr";
@@ -88,7 +88,7 @@ export default class WorktreeRequest extends View {
       show(request.show, request.checkouts, machineOf(request));
       return;
     }
-    openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true, focus: false } });
+    openOverlay({ mod: "my-worktree", kind: "dialog", width: 440, height: 260, props: { ...request, progress: true } });
   }
 
   render() {

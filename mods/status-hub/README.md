@@ -156,7 +156,8 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
   mid-load runs once after it), independently of the others. The Vikunja instance is
   `VIKUNJA` in `board.js` (`https://todo.endor.one`, as in Settings). Its token is
   the one Claude Code has: the headers of the user-scope MCP server with URL `<url>/api/v2/mcp`
-  in `<dir>/.claude.json`, read by `board/claude-mcp-headers.mjs` for each call. `<dir>` is
+  in `<dir>/.claude.json` (its `headers`, and its `headersHelper` run as Claude Code runs it),
+  read by `board/claude-mcp-headers.mjs` for each call. `<dir>` is
   the board's `claudeConfig` in `projects.json` (`"board": { "vikunja": 16, "claudeConfig":
   "~/.claude-personal" }`), else `$CLAUDE_CONFIG_DIR`, else `~`: the app is usually started
   without `$CLAUDE_CONFIG_DIR`, so a server added under another profile needs `claudeConfig`.

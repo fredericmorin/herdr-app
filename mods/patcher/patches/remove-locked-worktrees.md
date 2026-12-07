@@ -1,6 +1,6 @@
 # remove-locked-worktrees
 
-Remove worktree handles locked worktrees (Supacode locks the ones it makes): the dialog
+Remove worktree handles locked worktrees (`git worktree lock`): the dialog
 warns that it's locked, and Enter removes it anyway, overriding the lock. The dialog's checks
 (uncommitted changes, submodules, the lock, the branch) show as a checklist and run side by
 side, and Enter works before they're done. The removal itself
@@ -24,13 +24,13 @@ In `mods/worktree` → `my-worktree` (the Remove worktree dialog):
   lock, and the branch with `deleteBranch`), each a row: "Uncommitted changes…" while it runs, then
   ✓ "No uncommitted changes" / "No unpushed submodule commits" / "Not locked", or, in the
   `blocked` color, "!" and what's at risk ("It has uncommitted changes: they will be lost.",
-  "Submodule … has commits that aren't pushed anywhere: they will be lost.", "It's locked by
-  supacode: removing it overrides the lock."), or "✗ Couldn't check …: <error>". With
+  "Submodule … has commits that aren't pushed anywhere: they will be lost.", "It's locked
+  (<reason>): removing it overrides the lock."), or "✗ Couldn't check …: <error>". With
   `deleteBranch`, a fourth row runs `project-worktree-settings`' `branchOf()` (its `rev-list`
   over every ref takes up to ~0.4 s on a big repo): "Branch <name>'s commits are all on another
-  branch or remote", or its "will be lost" warning; a detached checkout has no row. A lock's JSON reason with an
-  `owner` (Supacode's `{"owner":"supacode",…}`) reads as "by <owner>"; any other reason shows
-  in parentheses.
+  branch or remote", or its "will be lost" warning; a detached checkout has no row. A lock's reason shows in
+  parentheses, except a JSON reason with an `owner` (`{"owner":"<app>",…}`, how an app marks
+  the worktrees it locks), which reads as "by <owner>".
 - `mods/sheet-side` → `my-sheet-side`, the space right-click menu: Remove worktree opens the
   dialog at 440×380 (Herdr's worktree dialogs are 440×260), so four rows with wrapped warnings fit.
 - Enter works as soon as the repo is known (about 0.1 s), without waiting for the checks
@@ -141,8 +141,9 @@ the equivalent code now lives.
 - Enter right away on a clean worktree: "working…" until the checks end, then it's removed.
 - Enter right away on a worktree with an untracked file: "It found something at risk. Enter
   again removes it anyway." and the "uncommitted changes" row; Enter again removes it.
-- `git worktree lock --reason '{"owner":"supacode"}' <worktree>`, then Remove worktree on its
-  space: the lock row says "It's locked by supacode: removing it overrides the lock."
+- `git worktree lock --reason testing <worktree>`, then Remove worktree on its space: the lock
+  row says "It's locked (testing): removing it overrides the lock." With
+  `--reason '{"owner":"my-app"}'` it says "It's locked by my-app: …".
 - Enter: the space closes, then the folder goes, and `git worktree list` no longer shows it.
 - An unlocked worktree: no lock warning, removed as before.
 - `herdr-app status` lists a float `worktree-jobs`.

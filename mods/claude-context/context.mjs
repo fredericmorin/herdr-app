@@ -10,7 +10,7 @@
 // project), parent (you, every project under that folder), shared (in the repo: everyone who has it), mine
 // (only you: git-ignored, or outside git). `load`: start (loaded at start), demand (when Claude works there,
 // or only listed by its description), config (not prompt text, but it changes the session).
-// The config dir is the one claude-new/claude.sh starts Claude with: projects.json's board.claudeConfig
+// The config dir is the one claude-new/claude.sh starts Claude with: projects.json's claude.configDir
 // (claude-new/config-dir.mjs), else $CLAUDE_CONFIG_DIR, else ~/.claude.
 import { readFileSync, readdirSync, statSync, realpathSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";

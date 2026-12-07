@@ -24,12 +24,13 @@
 // multi-line message and the skills search (there it adds the first match), Tab moves, Space flips a box,
 // ←/→ pick a model or effort, Esc cancels.
 // Claude starts through ./claude.sh, which gives it the repo's Claude config dir (projects.json's
-// board.claudeConfig) as CLAUDE_CONFIG_DIR; the branch naming uses the same dir (./config-dir.mjs).
+// claude.configDir) as CLAUDE_CONFIG_DIR; the branch naming uses the same dir (./config-dir.mjs).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextareaState } from "gpui-base";
 import { openOverlay, run, focused, props, closeOverlay, theme, exec, home, checking, setShared, spaces, appHome, readTextFile } from "herdr";
 import { Dialog } from "./dialog.js";
 import { Skills } from "./skills.js";
+import { BUILT_IN, parseProjects, projectKey, resolve, use } from "./project-settings.js";
 
 // How long typing pauses before the prompt is sent for a branch name.
 const DEBOUNCE = 700;
@@ -52,12 +53,6 @@ const withOwn = (list, value) => (!value || list.includes(value) ? list : [...li
 // Added to the first message when Plan mode is ticked.
 const PLAN_ASK = "Before doing this, ask important clarifying questions to understand my goals.";
 
-// projects.json allows // and /* */ comments: blank them outside strings, keeping line numbers for errors.
-// Same as the worktree dialog's (a mod can't import another's files).
-const uncomment = (text) =>
-  text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith('"') ? m : m.replace(/[^\n]/g, " ")));
-const absolute = (path, userHome) => (path === "~" ? userHome : path.startsWith("~/") ? `${userHome}${path.slice(1)}` : path);
-
 // The repo's main checkout for a folder, or null outside git.
 async function mainCheckout(folder, on) {
   const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
@@ -66,30 +61,15 @@ async function mainCheckout(folder, on) {
   return common.endsWith("/.git") ? common.slice(0, -5) : common;
 }
 
-// projects.json's `<kind>` ({ worktree?, plan? }) for the repo of folder: the project's own values
-// over the top-level ones. Throws "projects.json: …" on an invalid file or value.
+// projects.json's `<kind>` ({ worktree, plan }) for the repo of folder, through its layers
+// (./project-settings.js). Throws "projects.json: …" on an invalid file or value.
 async function claudeDefaults(kind, folder, on) {
-  const raw = await readTextFile(`${appHome()}/projects.json`);
-  if (raw === null) return {};
-  let file;
-  try { file = JSON.parse(uncomment(raw)) ?? {}; } catch (error) { throw new Error(`projects.json: ${error.message}`); }
+  const file = parseProjects(await readTextFile(`${appHome()}/projects.json`));
   const main = folder ? await mainCheckout(folder, on) : null;
-  const userHome = home();
-  const key = main ? Object.keys(file.projects ?? {}).find((k) => absolute(k, userHome) === main) : undefined;
-  const own = (key && file.projects[key]?.[kind]) || {};
-  const top = file[kind] || {};
-  const out = {};
-  for (const name of ["worktree", "plan"]) {
-    for (const [where, value] of [[key, own[name]], [null, top[name]]]) {
-      if (value === undefined) continue;
-      if (typeof value !== "boolean") throw new Error(`projects.json: ${where ? `${where}: ` : ""}${kind}.${name} must be true or false.`);
-      out[name] ??= value;
-    }
-  }
-  return out;
+  return use(resolve(file, projectKey(file, main, home())), [`${kind}.worktree`, `${kind}.plan`])[kind];
 }
 
-// projects.json's board.claudeConfig for folder's repo as a full path (./config-dir.mjs), null without one.
+// projects.json's claude.configDir for folder's repo as a full path (./config-dir.mjs), null without one.
 // Throws "projects.json: …" on an invalid file or value.
 async function configDir(folder) {
   const r = await exec("node", [`${appHome()}/mods/claude-new/config-dir.mjs`, folder]);
@@ -109,8 +89,9 @@ export default class ClaudeNew extends View {
     const p = props();
     this.target = p?.space || p?.folder ? { space: p.space, cwd: p.folder } : focused();
     this.board = Boolean(p?.ref);
-    this.worktree = typeof p?.worktree === "boolean" ? p.worktree : true;
-    this.plan = typeof p?.plan === "boolean" ? p.plan : this.board;
+    const kind = this.board ? "board_start" : "new_session";
+    this.worktree = typeof p?.worktree === "boolean" ? p.worktree : BUILT_IN[`${kind}.worktree`];
+    this.plan = typeof p?.plan === "boolean" ? p.plan : BUILT_IN[`${kind}.plan`];
     this.clicked = { worktree: false, plan: false }; // a box clicked by hand: projects.json no longer moves it
     this.settingsError = "";
     this.on = spaces().find((s) => s.id === this.target?.space)?.machine ?? undefined;
@@ -118,10 +99,10 @@ export default class ClaudeNew extends View {
     this.claudeDir = checking() || this.on || !this.target?.cwd ? Promise.resolve(null) : configDir(this.target.cwd);
     if (!checking()) cx.spawn(async (cx) => {
       try {
-        // An invalid claudeConfig shows here too, before claude.sh refuses it on Start.
-        const [d] = await Promise.all([claudeDefaults(this.board ? "board_start" : "new_session", this.target?.cwd, this.on), this.claudeDir]);
-        if (d.worktree !== undefined && !this.clicked.worktree && typeof p?.worktree !== "boolean") this.worktree = d.worktree;
-        if (d.plan !== undefined && !this.clicked.plan && typeof p?.plan !== "boolean") this.plan = d.plan;
+        // An invalid claude.configDir shows here too, before claude.sh refuses it on Start.
+        const [d] = await Promise.all([claudeDefaults(kind, this.target?.cwd, this.on), this.claudeDir]);
+        if (!this.clicked.worktree && typeof p?.worktree !== "boolean") this.worktree = d.worktree;
+        if (!this.clicked.plan && typeof p?.plan !== "boolean") this.plan = d.plan;
       } catch (error) { this.settingsError = error.message; }
       cx.notify();
     });

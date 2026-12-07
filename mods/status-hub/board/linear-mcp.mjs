@@ -2,7 +2,9 @@
 // Personal API keys are blocked in the workspace, so this signs in like an MCP client: dynamic client
 // registration, then authorization code + PKCE through a callback on 127.0.0.1. Node built-ins only.
 // The token is in <app home>/.linear-mcp.json (0600, git-ignored), apart from other Linear clients':
-// refresh tokens rotate, so a shared file would sign the other one out.
+// refresh tokens rotate, so a shared file would sign the other one out. Each projects.json profile
+// signs in on its own: a leading --profile <name> uses <app home>/.linear-mcp.<name>.json instead.
+//   node linear-mcp.mjs [--profile <name>] <command>, where <command> is one of:
 //   node linear-mcp.mjs login              opens the browser, waits up to 5 minutes for the sign-in
 //   node linear-mcp.mjs status             {"ok":true,"signedIn":bool}
 //   node linear-mcp.mjs tools              the server's tools/list
@@ -18,6 +20,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { PROFILE_NAME, linearTokenFile } from "./project-settings.js";
 
 const BASE = "https://mcp.linear.app";
 const RESOURCE = `${BASE}/mcp`;
@@ -25,7 +28,10 @@ const PROTOCOL = "2025-06-18";
 const SCOPE = "read write";
 // This file sits in <app home>/mods/status-hub/board/.
 const APP_HOME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const TOKEN = path.join(APP_HOME, ".linear-mcp.json");
+const ARGS = process.argv.slice(2);
+const PROFILE = ARGS[0] === "--profile" ? ARGS.splice(0, 2)[1] ?? "" : null;
+// null for a profile name that can't be one; main() then says so.
+const TOKEN = PROFILE === null || PROFILE_NAME.test(PROFILE) ? path.join(APP_HOME, linearTokenFile(PROFILE)) : null;
 const LOCK = `${TOKEN}.lock`;
 const LOGIN_WAIT = 5 * 60_000;
 
@@ -248,7 +254,8 @@ async function parseArg(raw, what) {
 }
 
 async function main() {
-  const [cmd, a, b] = process.argv.slice(2);
+  if (TOKEN === null) throw new Fail(-1, `--profile must be a profile's name (a-z, 0-9 and -), not ${JSON.stringify(PROFILE ?? "")}`);
+  const [cmd, a, b] = ARGS;
   const started = Date.now();
   if (cmd === "login") return login();
   if (cmd === "status") return { signedIn: Boolean((await readToken())?.access_token) };
@@ -275,7 +282,7 @@ async function main() {
       return { results, calls: results.length, ms: Date.now() - started };
     } finally { await close(s); }
   }
-  throw new Fail(-1, "usage: linear-mcp.mjs login | status | tools | batch '<json>' | call <tool> '<json>'");
+  throw new Fail(-1, "usage: linear-mcp.mjs [--profile <name>] login | status | tools | batch '<json>' | call <tool> '<json>'");
 }
 
 main().then(

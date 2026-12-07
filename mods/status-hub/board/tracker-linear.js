@@ -8,9 +8,12 @@
 // Columns are the workflow states of the teams involved, merged by name, in Linear's type order.
 // Linear's MCP gives states no position, so "order": ["Open", "Watching", …] orders them inside a type.
 // "hidden": ["Triage", …] are Linear's hidden columns: listed by name, still Move targets.
+// Each projects.json profile signs in to Linear on its own: a board, its refs and its edits carry the
+// repo's profile (null without one), and every call goes as that sign-in.
 import { appHome } from "herdr";
 import { linear, linearBatch, linearLogin, LinearError } from "./linear.js";
 import { targetOf, ticketMessage } from "./target.js";
+import { linearTokenFile } from "./project-settings.js";
 
 // The terminal label Start puts on an issue's session: its identifier (ENG-123).
 const ISSUE = "linear.issue";
@@ -32,8 +35,9 @@ function slugOf(kind, url) {
   return m ? { id: m[2].toLowerCase(), words: (m[1] ?? "").replace(/-/g, " ") } : null;
 }
 
-// A repo's board from its projects.json value. Throws why it isn't one.
-function parse(entry, repo) {
+// A repo's board from its projects.json value, as its profile (from the entry config.js gives). Throws
+// why it isn't one.
+function parse(entry, repo, { profile }) {
   const bad = (why) => { throw new Error(why); };
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) bad("linear must be an object: { \"team\": \"API\", \"mine\": true }");
   const kinds = KINDS.filter(k => entry?.[k] !== undefined && entry[k] !== false);
@@ -57,7 +61,7 @@ function parse(entry, repo) {
     : kind === "cycle" ? `${team} · cycle`
     : slug.words || `${kind} ${slug.id}`;
   return { key: `linear:${repo}:${kind}:${team ?? ""}:${slug?.id ?? ""}`, tracker: "linear", title, repo, kind, team,
-    slug: slug?.id ?? null, link: slug ? entry[kind] : null, order, hidden };
+    slug: slug?.id ?? null, link: slug ? entry[kind] : null, order, hidden, profile };
 }
 
 // A list tool's items ({issues, hasNextPage, cursor}, or a plain array) and whether more are left.
@@ -81,9 +85,11 @@ function byOrder(order = []) {
 }
 
 export function linearTracker() {
-  const statuses = new Map();  // team (as asked: key or id) -> [{ id, name, type, position }]
-  const cycles = new Map();    // team -> { id, at }: its current cycle, null without one
-  let org = null;              // the workspace's URL key, from any issue's URL
+  // Per sign-in: one profile's workspace may not be another's.
+  const statuses = new Map();  // "<profile> <team>" (team as asked: key or id) -> [{ id, name, type, position }]
+  const cycles = new Map();    // "<profile> <team>" -> { id, at }: its current cycle, null without one
+  const orgs = new Map();      // profile -> the workspace's URL key, from any issue's URL
+  const teamKey = (profile, team) => `${profile ?? ""} ${team}`;
 
   // A result's value, or throws its error.
   const value = (r) => {
@@ -92,13 +98,13 @@ export function linearTracker() {
   };
 
   // The teams' workflow states, from the cache or one batch.
-  async function statesOf(teams) {
-    const missing = [...new Set(teams.filter(t => t && !statuses.has(t)))];
+  async function statesOf(profile, teams) {
+    const missing = [...new Set(teams.filter(t => t && !statuses.has(teamKey(profile, t))))];
     if (missing.length) {
-      const got = await linearBatch(missing.map(team => ({ tool: "list_issue_statuses", args: { team } })));
-      missing.forEach((team, i) => statuses.set(team, ordered(value(got[i]))));
+      const got = await linearBatch(missing.map(team => ({ tool: "list_issue_statuses", args: { team } })), profile);
+      missing.forEach((team, i) => statuses.set(teamKey(profile, team), ordered(value(got[i]))));
     }
-    return teams.flatMap(t => statuses.get(t) ?? []);
+    return teams.flatMap(t => statuses.get(teamKey(profile, t)) ?? []);
   }
 
   // list_issues' scope arguments for a board. Projects and views go by their URL (list_issues takes a
@@ -107,12 +113,13 @@ export function linearTracker() {
     if (board.kind === "mine") return { assignee: "me", ...(board.team ? { team: board.team } : {}) };
     if (board.kind === "project") return { project: board.slug };
     if (board.kind === "view") return { customView: board.link };
-    const known = cycles.get(board.team);
+    const slot = teamKey(board.profile, board.team);
+    const known = cycles.get(slot);
     if (!known || known.at + CYCLE_TTL < Date.now()) {
-      const current = page(await linear("list_cycles", { teamId: board.team, type: "current" })).items[0];
-      cycles.set(board.team, { id: current?.id ?? null, at: Date.now() });
+      const current = page(await linear("list_cycles", { teamId: board.team, type: "current" }, board.profile)).items[0];
+      cycles.set(slot, { id: current?.id ?? null, at: Date.now() });
     }
-    const id = cycles.get(board.team).id;
+    const id = cycles.get(slot).id;
     if (!id) throw new Error(`${board.team} has no active cycle.`);
     return { team: board.team, cycle: id };
   }
@@ -122,7 +129,7 @@ export function linearTracker() {
     const ref = m.id;
     const type = m.statusType ?? null;
     const priority = m.priority?.value ?? 0;
-    org ??= String(m.url ?? "").match(/linear\.app\/([^/]+)\//)?.[1] ?? null;
+    if (!orgs.get(board.profile)) orgs.set(board.profile, String(m.url ?? "").match(/linear\.app\/([^/]+)\//)?.[1] ?? null);
     return {
       id: m.uuid,
       ref,
@@ -149,7 +156,7 @@ export function linearTracker() {
 
   // The state of item's team that column stands for: same name, else the first of the same type.
   async function stateFor(board, item, column) {
-    const states = await statesOf([item.team]);
+    const states = await statesOf(board.profile, [item.team]);
     return states.find(s => lower(s.name) === column.id)
       ?? states.filter(s => s.type === column.type).sort(byOrder(board.order))[0] ?? null;
   }
@@ -162,10 +169,18 @@ export function linearTracker() {
     // The board's "no board for this repo" hint.
     hint: "one Linear scope: \"mine\": true (with or without a team), \"cycle\": true with a team, or a \"project\" or \"view\" URL:",
     example: `{ "linear": { "team": "ENG", "mine": true } }`,
-    setup: {
-      title: "Not signed in to Linear",
-      steps: [{ text: "The Board reads Linear through Linear's MCP server. Sign in once in the browser; the token stays in:", copy: `${appHome()}/.linear-mcp.json` }],
-      signIn: "Sign in to Linear",
+    // What to do when the board's profile isn't signed in.
+    setup(board) {
+      return {
+        title: board.profile ? `Not signed in to Linear as ${board.profile}` : "Not signed in to Linear",
+        steps: [{ text: "The Board reads Linear through Linear's MCP server. Sign in once in the browser; the token stays in:",
+          copy: `${appHome()}/${linearTokenFile(board.profile)}` }],
+        signIn: "Sign in to Linear",
+      };
+    },
+    // Which sign-in a board or ref uses: its profile's.
+    account(at) {
+      return `linear ${at.profile ?? ""}`;
     },
     // No Model or Effort rows in the edit dialog: they're picked in claude-new.
     settings: null,
@@ -182,10 +197,10 @@ export function linearTracker() {
       const got = await linearBatch([
         ...types.map(state => ({ tool: "list_issues", args: { ...args, state, limit: LIMIT, orderBy: "updatedAt", fields: FIELDS } })),
         // The board's own team's states, even with no issues in some of them.
-        ...(board.team && !statuses.has(board.team) ? [{ tool: "list_issue_statuses", args: { team: board.team } }] : []),
-      ]);
+        ...(board.team && !statuses.has(teamKey(board.profile, board.team)) ? [{ tool: "list_issue_statuses", args: { team: board.team } }] : []),
+      ], board.profile);
       if (got.length > types.length) {
-        statuses.set(board.team, ordered(value(got[types.length])));
+        statuses.set(teamKey(board.profile, board.team), ordered(value(got[types.length])));
       }
       const cards = [];
       const capped = new Set();
@@ -195,7 +210,7 @@ export function linearTracker() {
         for (const m of items) cards.push(card(board, m));
       });
       const unique = [...new Map(cards.map(c => [c.id, c])).values()];
-      const states = await statesOf([board.team, ...unique.map(c => c.team)]);
+      const states = await statesOf(board.profile, [board.team, ...unique.map(c => c.team)]);
       // One column per state name, in type order, then the board's order.
       const columns = new Map();
       const inType = byOrder(board.order);
@@ -215,14 +230,14 @@ export function linearTracker() {
     async move(board, item, column) {
       const state = await stateFor(board, item, column);
       if (!state) throw new Error(`${item.ref}'s team has no state like ${column.title}.`);
-      await linear("save_issue", { id: item.id, state: state.id });
+      await linear("save_issue", { id: item.id, state: state.id }, board.profile);
     },
 
     // Reads the issue again so the description is current, then gives claude-new's props: the board's repo;
     // the branch is suggested from the message (not Linear's own name), model and effort are picked in the dialog.
     async start(board, item) {
       let fresh = item;
-      try { fresh = { ...item, ...card(board, await linear("get_issue", { id: item.id })) }; } catch {}  // the card's copy will do
+      try { fresh = { ...item, ...card(board, await linear("get_issue", { id: item.id }, board.profile)) }; } catch {}  // the card's copy will do
       const message = ticketMessage({
         heading: `Linear issue ${item.ref}: ${fresh.title}`,
         description: fresh.description, labels: fresh.labels.map(l => l.title), url: item.url,
@@ -231,29 +246,32 @@ export function linearTracker() {
       });
       const target = await targetOf(board.repo);
       return { ...target, message, label: item.label,
-        ref: { tracker: "linear", issue: item.id, identifier: item.ref, team: item.team, assigned: fresh.assigned, order: board.order } };
+        ref: { tracker: "linear", issue: item.id, identifier: item.ref, team: item.team, assigned: fresh.assigned, order: board.order,
+          profile: board.profile } };
     },
 
     // A start confirmed in claude-new, Plan mode or not: the team's first started state (In Progress),
     // and you as assignee if nobody has it.
     async started(ref) {
-      const started = (await statesOf([ref.team])).filter(s => s.type === "started").sort(byOrder(ref.order))[0];
+      const started = (await statesOf(ref.profile, [ref.team])).filter(s => s.type === "started").sort(byOrder(ref.order))[0];
       if (!started) throw new Error(`${ref.identifier}'s team has no started state.`);
-      await linear("save_issue", { id: ref.issue, state: started.id, ...(ref.assigned ? {} : { assignee: "me" }) });
+      await linear("save_issue", { id: ref.issue, state: started.id, ...(ref.assigned ? {} : { assignee: "me" }) }, ref.profile);
     },
 
-    // The edit dialog's own props: save_issue's fields for a new issue in column (the board's team, that state).
+    // The edit dialog's own props: save_issue's fields for a new issue in column (the board's team, that
+    // state), and whose sign-in saves it.
     editProps(board, column) {
-      const state = (statuses.get(board.team) ?? []).find(s => lower(s.name) === column.id);
-      return { create: { team: board.team, ...(state ? { state: state.id } : {}),
+      const slot = teamKey(board.profile, board.team);
+      const state = (statuses.get(slot) ?? []).find(s => lower(s.name) === column.id);
+      return { profile: board.profile, create: { team: board.team, ...(state ? { state: state.id } : {}),
         ...(board.kind === "mine" ? { assignee: "me" } : {}),
-        ...(board.kind === "cycle" && cycles.get(board.team)?.id ? { cycle: cycles.get(board.team).id } : {}),
+        ...(board.kind === "cycle" && cycles.get(slot)?.id ? { cycle: cycles.get(slot).id } : {}),
         ...(board.kind === "project" ? { project: board.slug } : {}) } };
     },
 
     // The edit dialog's fresh copy of an issue: { title, description, labels } (labels unused: no settings).
-    async read(id) {
-      const m = await linear("get_issue", { id });
+    async read(id, board) {
+      const m = await linear("get_issue", { id }, board.profile);
       return { title: m.title, description: m.description ?? "", labels: [] };
     },
 
@@ -261,23 +279,24 @@ export function linearTracker() {
     // it's made, so a retry after an error edits it).
     async save(edit, { id, title, description }, created) {
       if (id) {
-        await linear("save_issue", { id, title, description });
+        await linear("save_issue", { id, title, description }, edit.profile);
         return;
       }
-      const made = await linear("save_issue", { ...edit.create, title, description });
+      const made = await linear("save_issue", { ...edit.create, title, description }, edit.profile);
       created(made?.id);
     },
 
     openUrl(board) {
       if (board.link) return board.link;
       // The workspace's URL key comes from a loaded issue; before one, linear.app opens the last workspace.
+      const org = orgs.get(board.profile);
       if (!org) return "https://linear.app";
       return board.kind === "cycle" ? `https://linear.app/${org}/team/${board.team}/active` : `https://linear.app/${org}/my-issues/assigned`;
     },
 
-    // Opens the browser for Linear's sign-in and waits for it.
-    signIn() {
-      return linearLogin();
+    // Opens the browser for the board's profile's Linear sign-in and waits for it.
+    signIn(board) {
+      return linearLogin(board.profile);
     },
 
     problem(e, what) {

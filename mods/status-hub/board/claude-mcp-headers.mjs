@@ -2,7 +2,7 @@
 // call Vikunja's MCP server with the token Claude already has (never on a command line).
 //   node claude-mcp-headers.mjs <server url> [config dir]
 // Looks in Claude Code's user-scope servers (`claude mcp add --scope user`): <config dir>/.claude.json,
-// where the config dir is the one given (the board's claudeConfig in projects.json), else
+// where the config dir is the one given (the repo's claude.configDir in projects.json), else
 // $CLAUDE_CONFIG_DIR, else the home folder. The app usually has no $CLAUDE_CONFIG_DIR of its own.
 // Headers come from the server's static `headers` and its `headersHelper` command.
 // Exits 3 with the reason on stderr when no server there has that URL or it sends no headers.

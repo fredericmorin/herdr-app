@@ -1,7 +1,7 @@
 # settings-projects
 
 A **Projects** section in Herdr's Settings (Cmd+,) that edits `~/.config/herdr-app/projects.json`:
-the defaults and every project, with live pickers for the Board.
+Defaults, the profiles and every project, with live pickers for the Board.
 
 Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to` = `from` in
 `COPIES`), which `use-patched-copies` doesn't touch.
@@ -10,43 +10,58 @@ Made on top of: nothing. It patches only `frame/settings/main.js` in place (`to`
 
 - `frame/settings/main.js` (patched in place) gets five hooks. Everything else is in
   `frame/settings/projects.js`, our own file: its source is `mods/patcher/files/frame/settings/projects.js`
-  (in `FILES`, installed beside the patched screen, with `folder.svg` for the nav icon).
+  (in `FILES`, installed beside the patched screen, with `folder.svg` for the nav icon and
+  `project-settings.js`, the resolver every reader of projects.json shares: a copy of
+  `mods/claude-new/project-settings.js`, the master).
+- Layers: a setting comes from the project, else its profile (`"profile": "work"` picks
+  `profiles.work`), else Defaults (the top level), else built in (`BUILT_IN` in the resolver).
+  `board` is taken whole from one layer.
 - The section, top to bottom:
-  - the projects as chips, *Defaults* first, then *+ Add project*. The focused space's repo is selected
-    on open and marked with a dot. A chip shows the repo's folder name (the full key when two share one).
+  - one row of chips: *Defaults*, each profile, *+ profile*, a divider, then each project and
+    *+ Add project*. The focused space's repo is selected on open and marked with a dot. A project chip
+    shows the repo's folder name (the full key when two share one).
   - *Add project*: the local spaces' repos that aren't listed yet, as chips, or *Choose folder…*. A folder
     is resolved to its repo's main checkout and written as `~/…`.
-  - A header card: the project's key, what it sets itself ("Sets its own worktree folder, … and a Linear
-    board"), and *Remove…* with an inline confirmation. For Defaults, what they are.
-  - Cards, each a titled box of settings. A dot before a setting's title marks a value set in this scope
-    (the project, or the top level on Defaults); without it, the value is inherited.
-  - Worktrees: *Folder* and *Setup script* (per project), and *Delete branch on remove*.
-  - Claude sessions: *Config folder* (per project, `board.claudeConfig`: *Default (<$CLAUDE_CONFIG_DIR of
-    the app, else ~/.claude>)*, each other `~/.claude*` folder with a `settings.json` or `projects/`, or
-    *Choose…*), then worktree and Plan mode for *Board Start* and for *New session*.
-  - Board (per project): *None*, *Vikunja* or *Linear*. `claudeConfig` sits in `board` beside the
-    tracker: choosing a tracker, or None, keeps it, and a board with only `claudeConfig` is *None*.
-    - Vikunja: a project list from Vikunja's MCP `projects_list` (curl with the headers of the server
-      added to Claude Code, the same call as `mods/status-hub/board/vikunja.js`, from the board's
-      `claudeConfig` dir if it has one), or an id field if that fails.
+  - *+ profile*: a name (`a-z`, `0-9`, `-`, not taken) and *Add*, which writes `profiles.<name> = {}`.
+  - A header card. A project: its key, what it sets itself, its *Profile* picker (*None*, each profile,
+    `<name> (missing)` for one not in `profiles`; the resolver's error shows under it), and *Remove…*.
+    A profile: its name, the projects that use it, what it sets, and *Remove…*, refused while a project
+    uses it (checked again when written). Defaults: what they are.
+  - Cards, each a titled box of settings, the same in every scope but *Folder* (projects only). A dot
+    before a setting's title marks a value set in this scope; without it, the value is inherited.
+  - Worktrees: *Folder* (per project), *Setup script* and *Delete branch on remove*.
+  - Claude sessions: *Config folder* (`claude.configDir`: the inherited one, each other `~/.claude*`
+    folder with a `settings.json` or `projects/`, or *Choose…*), then worktree and Plan mode for *Board
+    Start* and for *New session*.
+  - Board: the inherited board (*From work (Linear)*, *Default (none)*), *None* (`false`), *Vikunja* or
+    *Linear*; on Defaults, *None* is no key. A tracker's own rows show only where it's set.
+    - Vikunja: a project list from Vikunja's MCP `projects_list` at the scope's `vikunja.url` (curl with
+      the headers of the server added to Claude Code, the same call as `mods/status-hub/board/vikunja.js`,
+      from the scope's `claude.configDir` if it has one), or an id field without a URL or if that fails.
     - Linear: scope (My issues, Team cycle, Project, View), a team list (`list_teams`), and a project or
       view list (`list_projects` / `list_custom_views`, by team) plus a URL field, then an optional title,
       then *Columns*: `order` and `hidden` as one list (order's names, then hidden names not in it), each
       with Shown/Hidden, ↑ ↓ and ×, an *Add* field, and the names the Board shows for this repo now
       (shared `status.board`) as `+ Name` chips. Any edit writes the whole list as `order` and the hidden
       ones as `hidden`. Every Linear edit keeps `order` and `hidden`.
-      Calls go through `node mods/status-hub/board/linear-mcp.mjs call`, signed in from the Board.
+      Calls go through `node mods/status-hub/board/linear-mcp.mjs [--profile <p>] call`, as the scope's
+      profile's sign-in.
       A choice that isn't complete yet (a cycle with no team, a project with no URL) stays a draft
       on screen and isn't written.
-  - GitHub: *Account* (defaults and per project), the `github.account` the status hub's PR badges
-    run gh as: *Default (…)* or one of gh's github.com logins (`gh auth status --hostname github.com
-    --json hosts`, read once per opening). *Default* shows the top-level account for a project, else
-    gh's active one. A set account gh isn't logged in as gets its own `(not logged in)` choice.
-  - Inbox (projects only): *GitLab*, *GitHub* and *Linear notifications*, the sources this repo adds to
-    the sidebar inbox (`inbox.gitlab`, `inbox.github`, `inbox.linear`). The inbox shows once any project
-    turns one on; there's no top-level switch.
-- Yes/no settings are `Default (on|off)` / `On` / `Off`. *Default* removes the key. Its label shows what
-  is inherited: the top-level value for a project, else the reader's built-in.
+  - Accounts:
+    - *GitHub account*, the `github.account` the status hub's PR badges and the GitHub inbox run gh as:
+      the inherited one or one of gh's github.com logins (`gh auth status --hostname github.com --json
+      hosts`, read once per opening). A set account gh isn't logged in as gets its own `(not logged in)`
+      choice.
+    - *Git email* (`git.email`) and *Vikunja server* (`vikunja.url`): text fields, written once the
+      resolver's `check()` takes them (a red note says why not), removed when emptied.
+    - *Linear sign-in*: whether the scope's profile (none on Defaults) is signed in
+      (`linear-mcp.mjs [--profile <p>] status`) and its token file, with *Sign in* / *Sign in again*
+      (`login`, up to 5 minutes in the browser).
+  - Inbox: *GitLab*, *GitHub* and *Linear notifications* (`inbox.gitlab`, `inbox.github`,
+    `inbox.linear`). Only repos listed as projects count; the inbox shows once one has a source on.
+- Yes/no settings are `<source> (on|off)` / `On` / `Off`. The first removes the key. Its label shows what
+  is inherited and from where: *From <profile>*, else *Default* (Defaults' value or the built-in).
 - Every change is written at once, in order, with a compare-and-swap write that re-reads and retries
   (like Settings' own `save()`). Text fields are written as they're typed. The reference block at the
   top is kept byte for byte; the rest is `JSON.stringify(…, null, 2)`, so hand comments below the
@@ -87,8 +102,9 @@ equivalent code now lives.
   which the check's `herdr` module lacks), so the patcher accepts the patched screen when Herdr's
   unpatched one fails with exactly the same error (`failsLikeHerdrs` in `main.js`). That error
   stops the check at import, before our code runs: try the Projects section in the app.
-- Outside Settings: `mods/status-hub/board/linear-mcp.mjs` (`call <tool> <json>`, printing one JSON line
-  `{ok, value}` or `{ok: false, status, error}`), Vikunja's MCP at `https://todo.endor.one/api/v2/mcp`,
+- Outside Settings: `mods/status-hub/board/linear-mcp.mjs` (`[--profile <p>] call <tool> <json>`,
+  `status`, `login`, printing one JSON line `{ok, …}` or `{ok: false, status, error}`), Vikunja's MCP at
+  `<vikunja.url>/api/v2/mcp`,
   shared `status.board` (`spaces[].repo`/`key`, `boards[key].columns[].title`, for the Columns chips),
   and the shapes of `projects.json` that `mods/my-worktree`, `mods/claude-new`, `mods/issue-board`
   and `mods/status-hub` read; `gh auth status --json hosts` (`hosts["github.com"][].login`, `active`).
@@ -105,7 +121,10 @@ equivalent code now lives.
   and the Board shows it.
 - Board → Linear → Team cycle → a team writes `{ "team": …, "cycle": true }`. Project with no URL writes
   nothing until one is picked or pasted.
-- GitHub → Account lists gh's logins. Picking one writes `"github": { "account": "<login>" }` in that
-  project (or at the top for Defaults); a project's *Default* label names the top-level account.
+- Accounts → GitHub account lists gh's logins. Picking one writes `"github": { "account": "<login>" }` in
+  that scope; a project whose profile sets one shows *From <profile> (<login>)*.
+- *+ profile* `test`, then pick it in a project: the project's header says *Profile test*; *Remove…* on
+  `test` is refused until the project picks *None*. A name like `Bad` isn't accepted.
+- A project with `"profile": "nope"` by hand: its picker shows `nope (missing)` and the error under it.
 - Add a stray comma to `projects.json`: the section shows the error and writes nothing.
 - Restart Herdr: Settings still has Projects (the patcher re-applies on Herdr's fresh `frame/settings`).

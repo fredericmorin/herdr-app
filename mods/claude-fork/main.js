@@ -3,14 +3,14 @@
 // made by the worktree dialog so the project's setup runs; same as the herdr-fork Claude skill)
 // or into a new tab of the same space. Keys as in every dialog of ours (./dialog.js): Enter forks, Tab moves
 // between the checkbox and the branch, Space flips the checkbox, Esc cancels. An error stays in the dialog.
-// The fork runs with its source's Claude config dir: the repo's (projects.json's board.claudeConfig) when
+// The fork runs with its source's Claude config dir: the repo's (projects.json's claude.configDir) when
 // claude-new/claude.sh started the source, else Claude's default ~/.claude.
 import { View } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { hc, home, appHome, exec, readTextFile, focused, openOverlay, run, props, closeOverlay, theme, checking } from "herdr";
 import { Dialog } from "./dialog.js";
 
-// projects.json's board.claudeConfig for folder's repo as a full path (claude-new/config-dir.mjs), null without one.
+// projects.json's claude.configDir for folder's repo as a full path (claude-new/config-dir.mjs), null without one.
 // Throws "projects.json: …" on an invalid file or value. Same as claude-new's.
 async function configDir(folder) {
   const r = await exec("node", [`${appHome()}/mods/claude-new/config-dir.mjs`, folder]);

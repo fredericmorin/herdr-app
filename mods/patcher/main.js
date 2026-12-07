@@ -27,7 +27,7 @@ const COPIES = [
 ];
 // Our own files, installed unpatched beside an in-place file of Herdr's (a Settings section next
 // to the patched Settings screen): each is mods/patcher/files/<path>, installed at <path>.
-const FILES = ["frame/settings/projects.js", "frame/settings/folder.svg"];
+const FILES = ["frame/settings/project-settings.js", "frame/settings/projects.js", "frame/settings/folder.svg"];
 const OWN = "mods/patcher/files";
 // patches/<name>.patch, applied in this order. use-patched-copies goes first; each of the
 // others is made on top of it alone, so they apply in any order and fail or get fixed alone.

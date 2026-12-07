@@ -125,6 +125,9 @@ if [ -z "$PREPARE" ]; then
   [ -n "$FOLDER" ] || FOLDER="$STARTED_IN"
 
   CMD=(claude)
+  # The new terminal doesn't inherit this session's environment: --resume looks for the session in
+  # this config dir. Another machine has its own.
+  [ -n "$MACHINE" ] || CMD=(env "CLAUDE_CONFIG_DIR=$CFG" claude)
   [ -n "$FRESH" ] || CMD+=(--resume "$SID" --fork-session)
   [ -z "$MODEL" ] || CMD+=(--model "$MODEL")
   [ -z "$EFFORT" ] || CMD+=(--effort "$EFFORT")

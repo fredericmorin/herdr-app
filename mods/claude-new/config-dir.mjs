@@ -1,17 +1,16 @@
 // Prints the Claude Code config dir for a folder's repo (argument, default the current folder):
-// projects.json's board.claudeConfig for the repo's main checkout (a worktree uses its repo's) as a
-// full path; prints nothing without one or outside git. Exits 1 with the reason on an invalid projects.json.
+// projects.json's claude.configDir for the repo's main checkout (a worktree uses its repo's), through
+// its layers (./project-settings.js), as a full path; prints an empty line without one. Outside git,
+// the top level's. With --email, a second line: its git.email, empty without one or outside git.
+// Exits 1 with the reason on an invalid projects.json.
 // Used by ./claude.sh, which every Claude session Herdr starts goes through, and by claude-new's branch
-// naming and claude-fork. The Board reads the same setting itself (status-hub/board/config.js).
+// naming, the skills column, claude-fork and the Context tab. The Board reads the same setting itself
+// (status-hub/board/config.js).
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-
-// projects.json allows // and /* */ comments: blank them outside strings. Same as claude-new's.
-const uncomment = (text) =>
-  text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith('"') ? m : m.replace(/[^\n]/g, " ")));
-const absolute = (path) => (path === "~" ? homedir() : path.startsWith("~/") ? `${homedir()}${path.slice(1)}` : path);
+import { parseProjects, projectKey, resolve, use, absolute } from "./project-settings.js";
 
 function mainCheckout(folder) {
   let common;
@@ -22,22 +21,23 @@ function mainCheckout(folder) {
   return common.endsWith("/.git") ? common.slice(0, -5) : common;
 }
 
-const folder = process.argv[2] || process.cwd();
+const args = process.argv.slice(2);
+const email = args[0] === "--email";
+if (email) args.shift();
+const folder = args[0] || process.cwd();
 // This file is <app home>/mods/claude-new/config-dir.mjs.
-const file = fileURLToPath(new URL("../../projects.json", import.meta.url));
-let raw;
-try { raw = readFileSync(file, "utf8"); } catch { process.exit(0); }
-let projects;
-try { projects = JSON.parse(uncomment(raw))?.projects ?? {}; } catch (e) {
-  console.error(`projects.json: ${e.message}`);
+const path = fileURLToPath(new URL("../../projects.json", import.meta.url));
+let raw = null;
+try { raw = readFileSync(path, "utf8"); } catch {}
+try {
+  const file = parseProjects(raw);
+  const main = mainCheckout(folder);
+  const values = use(resolve(file, projectKey(file, main, homedir())), ["claude.configDir", ...(email ? ["git.email"] : [])]);
+  const dir = values.claude.configDir;
+  console.log(dir ? absolute(dir, homedir()) : "");
+  // A repo's own email only: outside git there's no repo to write it to.
+  if (email) console.log(main ? values.git.email ?? "" : "");
+} catch (e) {
+  console.error(e.message);
   process.exit(1);
 }
-const main = mainCheckout(folder);
-const key = main ? Object.keys(projects).find((k) => absolute(k) === main) : undefined;
-const dir = key ? projects[key]?.board?.claudeConfig : undefined;
-if (dir === undefined) process.exit(0);
-if (typeof dir !== "string" || !dir.trim()) {
-  console.error(`projects.json: ${key}: board.claudeConfig must be a folder path`);
-  process.exit(1);
-}
-console.log(absolute(dir.trim()));

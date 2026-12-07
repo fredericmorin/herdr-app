@@ -1,4 +1,5 @@
 // Linear's MCP server through ./linear-mcp.mjs (Node: OAuth sign-in, one MCP session per run).
+// profile: whose sign-in (projects.json's profiles each sign in on their own), null for the one without.
 import { exec, appHome, writeTextFile } from "herdr";
 
 // status: 0 not signed in (run login), 401 refused, 429 rate-limited, -1 anything else.
@@ -14,8 +15,8 @@ async function viaFile(value) {
   return `@${file}`;
 }
 
-async function helper(args, timeout = 60_000) {
-  const r = await exec("node", [`${appHome()}/mods/status-hub/board/linear-mcp.mjs`, ...args], { timeout });
+async function helper(args, profile, timeout = 60_000) {
+  const r = await exec("node", [`${appHome()}/mods/status-hub/board/linear-mcp.mjs`, ...(profile ? ["--profile", profile] : []), ...args], { timeout });
   let out;
   try {
     out = JSON.parse((r.stdout ?? "").trim().split("\n").pop());
@@ -27,16 +28,16 @@ async function helper(args, timeout = 60_000) {
 }
 
 // Several tool calls in one session, in parallel: [{tool, args}] -> [{ok, value} | {ok: false, status, error}].
-export async function linearBatch(calls) {
-  return (await helper(["batch", await viaFile(calls)])).results;
+export async function linearBatch(calls, profile) {
+  return (await helper(["batch", await viaFile(calls)], profile)).results;
 }
 
 // One tool call: its value, or a LinearError.
-export async function linear(tool, args) {
-  return (await helper(["call", tool, await viaFile(args ?? {})])).value;
+export async function linear(tool, args, profile) {
+  return (await helper(["call", tool, await viaFile(args ?? {})], profile)).value;
 }
 
 // Opens the browser and waits for the sign-in (the helper gives up after 5 minutes).
-export async function linearLogin() {
-  await helper(["login"], 310_000);
+export async function linearLogin(profile) {
+  await helper(["login"], profile, 310_000);
 }

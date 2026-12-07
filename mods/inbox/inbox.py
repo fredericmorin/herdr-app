@@ -19,7 +19,9 @@ active one). Each notification is one of the row's `todos`.
 
 Linear, one row per issue (or project, document): your unread notifications that are aimed
 at you (assignments, mentions, comments and replies, unblocked issues), through the Board's
-MCP helper (signed in from the Board). Each notification is one of the row's `todos`.
+MCP helper, as each PROFILE's sign-in (a projects.json profile, or - for the one without;
+signed in from the Board or Settings). Each notification is one of the row's `todos`; each
+row's `account` is its PROFILE.
 
 It prints facts only; what is read is the mod's business (main.js).
 
@@ -27,8 +29,8 @@ It prints facts only; what is read is the mod's business (main.js).
     inbox.py done HOST ID...                marks those to-dos done on the GitLab at HOST
     inbox.py github FOLDER LOGIN...         GitHub: JSON {fetched_at, items}, or {error}
     inbox.py github-done LOGIN ID...        marks those notifications done on GitHub
-    inbox.py linear                         Linear: JSON {fetched_at, items}, or {error}
-    inbox.py linear-read ID...              marks those notifications read on Linear
+    inbox.py linear PROFILE...              Linear: JSON {fetched_at, items}, or {error}
+    inbox.py linear-read PROFILE ID...      marks those notifications read on Linear
 """
 import functools
 import json
@@ -463,10 +465,12 @@ def github_done(login, ids):
         gh(env, f"notifications/threads/{int(thread_id)}", "--method", "DELETE")
 
 
-def linear(command, *args):
-    """One run of the Board's Linear helper: its JSON reply, or a RuntimeError."""
+def linear(profile, command, *args):
+    """One run of the Board's Linear helper as PROFILE's sign-in ("-": the one without a
+    profile): its JSON reply, or a RuntimeError."""
+    signin = [] if profile == "-" else ["--profile", profile]
     result = subprocess.run(
-        ["node", str(LINEAR_MCP), command, *args], capture_output=True, text=True
+        ["node", str(LINEAR_MCP), *signin, command, *args], capture_output=True, text=True
     )
     try:
         out = json.loads(result.stdout.strip().splitlines()[-1])
@@ -476,7 +480,10 @@ def linear(command, *args):
         )
     if not out.get("ok"):
         if out.get("status") == 0:
-            raise RuntimeError("not signed in: sign in to Linear from the Board")
+            who = "" if profile == "-" else f" as {profile}"
+            raise RuntimeError(
+                f"not signed in{who}: sign in to Linear from the Board or Settings → Projects"
+            )
         raise RuntimeError(out.get("error") or "the Linear helper failed")
     return out
 
@@ -522,28 +529,31 @@ def linear_items(notifications, now):
     return list(items.values())
 
 
-def fetch_linear():
-    notifications = []
-    args = {"unreadOnly": True, "limit": 250}
-    for _ in range(LINEAR_PAGES):
-        page = linear("call", "get_notifications", json.dumps(args))["value"]
-        notifications += page.get("notifications") or []
-        if not page.get("hasNextPage") or not page.get("cursor"):
-            break
-        args["cursor"] = page["cursor"]
-    return {
-        "fetched_at": now(),
-        "items": linear_items(notifications, datetime.now(timezone.utc)),
-    }
+def fetch_linear(profiles):
+    items = []
+    for profile in profiles:
+        notifications = []
+        args = {"unreadOnly": True, "limit": 250}
+        for _ in range(LINEAR_PAGES):
+            page = linear(profile, "call", "get_notifications", json.dumps(args))["value"]
+            notifications += page.get("notifications") or []
+            if not page.get("hasNextPage") or not page.get("cursor"):
+                break
+            args["cursor"] = page["cursor"]
+        for item in linear_items(notifications, datetime.now(timezone.utc)):
+            # Done goes to the sign-in that saw it.
+            item["account"] = profile
+            items.append(item)
+    return {"fetched_at": now(), "items": items}
 
 
-def linear_read(ids):
+def linear_read(profile, ids):
     calls = [{"tool": "mark_notification", "args": {"id": i, "read": True}} for i in ids]
     # Through a file the helper reads and deletes: endpoint security kills `node` given an
     # argument over ~1 KB.
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as file:
         json.dump(calls, file)
-    for result in linear("batch", f"@{file.name}")["results"]:
+    for result in linear(profile, "batch", f"@{file.name}")["results"]:
         if not result.get("ok"):
             raise RuntimeError(result.get("error") or "Linear refused to mark it read")
 
@@ -561,15 +571,15 @@ def main():
         elif command == "github-done" and args:
             github_done(args[0], args[1:])
             print("{}")
-        elif command == "linear":
-            print(json.dumps(fetch_linear()))
-        elif command == "linear-read":
-            linear_read(args)
+        elif command == "linear" and args:
+            print(json.dumps(fetch_linear(args)))
+        elif command == "linear-read" and args:
+            linear_read(args[0], args[1:])
             print("{}")
         else:
             sys.exit(
                 f"usage: {sys.argv[0]} fetch FOLDER... | done HOST ID... | github FOLDER LOGIN..."
-                " | github-done LOGIN ID... | linear | linear-read ID..."
+                " | github-done LOGIN ID... | linear PROFILE... | linear-read PROFILE ID..."
             )
     except Exception as error:
         print(json.dumps({"error": str(error)}))

@@ -1,6 +1,10 @@
+import json
+import os
+import subprocess
 import unittest
 from datetime import datetime
 from datetime import timezone
+from unittest import mock
 
 import inbox
 
@@ -244,6 +248,51 @@ class LinearItemsTest(unittest.TestCase):
             NOW,
         )
         self.assertEqual([[t["id"] for t in i["todos"]] for i in items], [["n3"]])
+
+
+def helper_run(replies, calls):
+    """A subprocess.run stand-in for the Linear helper: records each argv (with a batch
+    file's calls read in place of @file, which it deletes like the helper) and answers
+    replies[profile], the profile being --profile's value or "-"."""
+
+    def run(argv, **_):
+        argv = list(argv)
+        profile = argv[argv.index("--profile") + 1] if "--profile" in argv else "-"
+        if argv[-1].startswith("@"):
+            path = argv[-1][1:]
+            with open(path) as file:
+                argv[-1] = json.load(file)
+            os.remove(path)
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(replies[profile]) + "\n", stderr="")
+
+    return run
+
+
+class LinearProfilesTest(unittest.TestCase):
+    def test_each_profile_fetched_as_its_sign_in_and_rows_tagged(self):
+        page = lambda nid: {"ok": True, "value": {"notifications": [
+            notification(nid, ISSUE, "issueAssignedToYou", "assignments", T1)], "hasNextPage": False}}
+        calls = []
+        with mock.patch.object(inbox.subprocess, "run", helper_run({"work": page("w1"), "-": page("d1")}, calls)):
+            out = inbox.fetch_linear(["work", "-"])
+        self.assertEqual([c[2:4] for c in calls], [["--profile", "work"], ["call", "get_notifications"]])
+        self.assertEqual([(i["account"], i["todos"][0]["id"]) for i in out["items"]], [("work", "w1"), ("-", "d1")])
+
+    def test_read_goes_to_the_rows_profile(self):
+        calls = []
+        reply = {"ok": True, "results": [{"ok": True}, {"ok": True}]}
+        with mock.patch.object(inbox.subprocess, "run", helper_run({"work": reply}, calls)):
+            inbox.linear_read("work", ["n1", "n2"])
+        self.assertEqual(calls[0][2:5], ["--profile", "work", "batch"])
+        self.assertEqual([c["args"]["id"] for c in calls[0][5]], ["n1", "n2"])
+
+    def test_not_signed_in_names_the_profile(self):
+        calls = []
+        refused = {"ok": False, "status": 0, "error": "not signed in to Linear"}
+        with mock.patch.object(inbox.subprocess, "run", helper_run({"personal": refused}, calls)):
+            with self.assertRaisesRegex(RuntimeError, "not signed in as personal"):
+                inbox.fetch_linear(["personal"])
 
 
 class RemotesTest(unittest.TestCase):

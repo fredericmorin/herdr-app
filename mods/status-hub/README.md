@@ -99,7 +99,7 @@ Review = { host: "github" | "gitlab", repository, number, title, url,
 - GitHub: every github.com remote, `gh pr list --head <branch>`, heads in the checkout's
   own remotes only; `git config branch.<b>.herdr-pr owner/repo#42` binds one PR instead.
   gh runs as `projects.json`'s `github.account` for the repo (its main checkout's entry, else
-  the top level's; `board/config.js` `githubAccount()`), through
+  its profile's, else the top level's; `board/config.js` `githubAccount()`), through
   `sh -c 'GH_TOKEN=$(gh auth token --user …) exec gh …'`, so the token is never on a command
   line. No account set: gh's active account. A set account gh has no login for is an error
   (`no oauth token found for github.com account …`); no other account is tried. Spaces on
@@ -141,7 +141,9 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
 - `boards`: each board a listed space shows, once, however many spaces share it.
   `openUrl`: the tracker page. `syncedAt`: the last good load (ms). `loading`: a load runs.
   `error`: the last load or action error. `setup`: the tracker needs a token or a sign-in
-  (show `tracker.setup`: each step's `text`, then its `copy` line with a Copy button).
+  (show `tracker.setup`: each step's `text`, then its `copy` line with a Copy button). Setup,
+  read-only and rate-limit pauses go by the board's sign-in (`tracker.account(board)`: Vikunja's
+  server and config dir, Linear's profile), so two boards of one tracker can differ.
   `readOnly`: a write was refused. `signingIn`: a Linear browser sign-in is waiting.
 - Cards keep their tracker fields (Linear adds `team`, `teamKey`, `state`, `type`,
   `assigned`, `branch`); requests send them back as they are. `label` is the terminal label
@@ -153,14 +155,18 @@ card     = { id, ref, title, description, done, doneAt, due, urgency,
   hub's own writes. Focusing another space loads its board; a new Board tab or a space's repo
   found loads only boards not loaded yet (a loaded one shows at once). `spaces` is published as
   soon as it's resolved, before any load; each board loads one at a time (a load asked for
-  mid-load runs once after it), independently of the others. The Vikunja instance is
-  `VIKUNJA` in `board.js` (`https://todo.endor.one`, as in Settings). Its token is
+  mid-load runs once after it), independently of the others. A board's settings come through
+  `projects.json`'s layers (the project, its profile, the top level; `board/project-settings.js`,
+  a copy of `mods/claude-new/project-settings.js`). The Vikunja server is the repo's
+  `vikunja.url`; a Vikunja board without one is a `boardError`. Its token is
   the one Claude Code has: the headers of the user-scope MCP server with URL `<url>/api/v2/mcp`
   in `<dir>/.claude.json` (its `headers`, and its `headersHelper` run as Claude Code runs it),
   read by `board/claude-mcp-headers.mjs` for each call. `<dir>` is
-  the board's `claudeConfig` in `projects.json` (`"board": { "vikunja": 16, "claudeConfig":
+  the repo's `claude.configDir` in `projects.json` (e.g. a profile's `"claude": { "configDir":
   "~/.claude-personal" }`), else `$CLAUDE_CONFIG_DIR`, else `~`: the app is usually started
-  without `$CLAUDE_CONFIG_DIR`, so a server added under another profile needs `claudeConfig`.
+  without `$CLAUDE_CONFIG_DIR`, so a server added under another config dir needs `claude.configDir`.
+  Linear signs in once per profile: `board/linear-mcp.mjs --profile <p>` keeps the token in
+  `<app home>/.linear-mcp.<p>.json`, and `.linear-mcp.json` without a profile.
 
 ### `status.focused`
 
@@ -186,14 +192,14 @@ status.replies  = { [id]: { ok, value?, error?, id?, at } }
   `id`: `${Date.now()}-${n}`. `key`: the board's key; the hub remembers every board it
   resolved this session, so a dialog that outlives a focus change saves to its own.
 - Board ops, fire and forget (failures land in the key's `status.board.boards` entry: `error` /
-  `readOnly` / `setup`; a confirmed Start's on every board of its tracker):
+  `readOnly` / `setup`; a confirmed Start's on every board of its sign-in):
   - `board.refresh {}`: every board.
   - `board.move {key, item, column}`: item = a card, column = a column without `cards`.
   - `board.start {key, item, column}`: reads the item, then opens `claude-new` with the
     ticket message and `started: "issue-board.started"`. Confirming there writes that key;
     the hub's tracker then moves the card (Vikunja: Plan or Doing; Linear: In Progress,
     assigned to you if nobody has it). Starts from before the hub began never replay.
-  - `board.signIn {key}`: Linear's browser sign-in, then a refresh.
+  - `board.signIn {key}`: Linear's browser sign-in, as the board's profile, then a refresh.
 - Dialog ops, answered in `status.replies[id]` (kept 60 s, then dropped by the next reply or
   the hub's minute timer; ignore unknown ids):
   - `task.read {key, id}` → `value: { title, description, labels, model, effort }`.

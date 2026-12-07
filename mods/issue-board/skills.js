@@ -5,7 +5,7 @@
 //   cp mods/claude-new/skills.js mods/issue-board/
 //
 // The skills are this computer's, under their source: Project (<repo>/.claude/skills/*/SKILL.md), User
-// (<config dir>/skills/*/SKILL.md: projects.json's board.claudeConfig for the folder's repo, via
+// (<config dir>/skills/*/SKILL.md: projects.json's claude.configDir for the folder's repo, via
 // claude-new/config-dir.mjs, else ~/.claude: what claude.sh starts Claude with) and Plugins (the skills/ of
 // the plugins that are on, as <plugin>:<skill>). Built-in and claude.ai skills aren't listed.
 //

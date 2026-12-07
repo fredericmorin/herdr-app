@@ -8,14 +8,14 @@
 // `status.replies`. Contract: README.md.
 // Start reads the item, then opens claude-new; confirming there writes STARTED, and the card's tracker
 // moves it (Vikunja: Plan or Doing; Linear: In Progress, assigned to you if nobody has it).
+// A tracker can be signed in several ways (Vikunja: a server and config dir; Linear: one sign-in per
+// profile): tracker.account(board or ref) names which, and setup, read-only and pauses go by it.
 import { shared, setShared, focused, spaces, panes, agents, terminals, openOverlay } from "herdr";
 import { boardEntry } from "./board/config.js";
 import { repoOfSpace, placeOf } from "./board/target.js";
 import { vikunjaTracker } from "./board/tracker-vikunja.js";
 import { linearTracker } from "./board/tracker-linear.js";
 
-// The Vikunja instance, the same as Settings' (mods/patcher/files/frame/settings/projects.js).
-const VIKUNJA = "https://todo.endor.one";
 const REFRESH = 60_000;
 // How long a rate-limited tracker's boards wait before asking again.
 const PAUSE = 5 * 60_000;
@@ -35,7 +35,7 @@ const UNLOADED = { columns: [], syncedAt: null, loading: false, error: "" };
 
 export class BoardHub {
   constructor(cx) {
-    this.trackers = { vikunja: vikunjaTracker({ url: VIKUNJA }), linear: linearTracker() };
+    this.trackers = { vikunja: vikunjaTracker(), linear: linearTracker() };
     // space id -> { repo, key, boardError }, each served space as last resolved. repo: its main checkout,
     // null outside git, undefined until status.git has it; key: its board's, null without one;
     // boardError: why projects.json's board for that repo isn't usable.
@@ -45,9 +45,9 @@ export class BoardHub {
     // asked for while one ran, done once it ends.
     this.loads = new Map();
     this.resolving = 0;      // the latest refresh's number: an older one that ends later doesn't overwrite spaces
-    this.setup = {};       // tracker name -> true when it needs a token or a sign-in
-    this.readOnly = {};     // tracker name -> true once a write was refused
-    this.pausedUntil = {};  // tracker name -> when a rate-limited tracker may load again
+    this.setup = {};       // account -> true when it needs a token or a sign-in
+    this.readOnly = {};     // account -> true once a write was refused
+    this.pausedUntil = {};  // account -> when a rate-limited one may load again
     this.signingIn = false;
     this.watched = null;   // what the last render's watch saw
     this.taking = false;    // a timer is about to take the request queue
@@ -72,19 +72,20 @@ export class BoardHub {
       if (!s.key || s.key in boardsOut) continue;
       const board = this.boards.get(s.key);
       const tracker = this.trackers[board.tracker];
+      const account = tracker.account(board);
       const load = this.loads.get(s.key) ?? UNLOADED;
       boardsOut[s.key] = {
         key: s.key,
         title: tracker.titleOf(board),
         openUrl: tracker.openUrl(board),
         tracker: { name: tracker.name, title: tracker.title, noun: tracker.noun, labelKey: tracker.labelKey,
-          setup: tracker.setup, settings: tracker.settings && { models: tracker.settings.models, efforts: tracker.settings.efforts } },
+          setup: tracker.setup(board), settings: tracker.settings && { models: tracker.settings.models, efforts: tracker.settings.efforts } },
         columns: load.columns,
         syncedAt: load.syncedAt,
         loading: load.loading,
         error: load.error,
-        setup: Boolean(this.setup[tracker.name]),
-        readOnly: Boolean(this.readOnly[tracker.name]),
+        setup: Boolean(this.setup[account]),
+        readOnly: Boolean(this.readOnly[account]),
       };
     }
     const text = JSON.stringify({
@@ -118,9 +119,9 @@ export class BoardHub {
       const entry = repo ? await boardEntry(repo, Object.keys(this.trackers)) : null;
       if (entry) {
         try {
-          board = { ...this.trackers[entry.tracker].parse(entry.value, repo), claude: entry.claude };
+          board = { ...this.trackers[entry.tracker].parse(entry.value, repo, entry), claude: entry.claude };
         } catch (e) {
-          throw new Error(`projects.json: ${entry.key}: board.${entry.tracker}: ${e.message}`);
+          throw new Error(`projects.json: ${entry.where}: board.${entry.tracker}: ${e.message}`);
         }
       }
     } catch (e) {
@@ -140,7 +141,8 @@ export class BoardHub {
   async load(key) {
     const board = this.boards.get(key);
     const tracker = this.trackers[board.tracker];
-    if ((this.pausedUntil[tracker.name] ?? 0) > Date.now()) return;
+    const account = tracker.account(board);
+    if ((this.pausedUntil[account] ?? 0) > Date.now()) return;
     const load = this.loadOf(key);
     if (load.loading) { load.again = true; return; }
     load.loading = true;
@@ -148,10 +150,10 @@ export class BoardHub {
     this.publish();
     try {
       load.columns = await tracker.load(board);
-      this.setup[tracker.name] = false;
+      this.setup[account] = false;
       load.syncedAt = Date.now();
     } catch (e) {
-      this.fail(tracker, e, "load the board", false, key);
+      this.fail(tracker, board, e, "load the board", false, key);
     }
     load.loading = false;
     this.publish();
@@ -161,14 +163,16 @@ export class BoardHub {
     }
   }
 
-  // Applies what tracker says about error e: setup, read-only, pause, the message. The message goes on
-  // board key, or (a confirmed Start names only its tracker) on every board of that tracker.
-  fail(tracker, e, what, write = false, key = null) {
+  // Applies what tracker says about error e for `at`'s account (a board or a start's ref): setup,
+  // read-only, pause, the message. The message goes on board key, or (a confirmed Start names only its
+  // ref) on every board of that account.
+  fail(tracker, at, e, what, write = false, key = null) {
+    const account = tracker.account(at);
     const p = tracker.problem(e, what, write);
-    if (p.setup) this.setup[tracker.name] = true;
-    if (p.readOnly) this.readOnly[tracker.name] = true;
-    if (p.pause) this.pausedUntil[tracker.name] = Date.now() + PAUSE;
-    const keys = key ? [key] : [...this.boards.values()].filter(b => b.tracker === tracker.name).map(b => b.key);
+    if (p.setup) this.setup[account] = true;
+    if (p.readOnly) this.readOnly[account] = true;
+    if (p.pause) this.pausedUntil[account] = Date.now() + PAUSE;
+    const keys = key ? [key] : [...this.boards.values()].filter(b => b.tracker === tracker.name && tracker.account(b) === account).map(b => b.key);
     // A tracker that needs setup shows its setup screen instead of a line.
     for (const k of keys) this.loadOf(k).error = p.setup ? "" : p.message;
     this.publish();
@@ -207,7 +211,7 @@ export class BoardHub {
       try {
         await at.tracker.move(at.board, item, column);
       } catch (e) {
-        this.fail(at.tracker, e, "move it", true, key);
+        this.fail(at.tracker, at.board, e, "move it", true, key);
         return;
       }
       this.refresh(cx);
@@ -222,14 +226,14 @@ export class BoardHub {
       try {
         p = await at.tracker.start(at.board, item, column);
       } catch (e) {
-        this.fail(at.tracker, e, "read it", false, key);
+        this.fail(at.tracker, at.board, e, "read it", false, key);
         return;
       }
       openOverlay({ mod: "claude-new", kind: "dialog", width: 780, props: { ...p, started: STARTED } });
     });
   }
 
-  // The tracker's browser sign-in (Linear), then a refresh.
+  // The tracker's browser sign-in (Linear, as the board's profile), then a refresh.
   signIn({ key }, cx) {
     const at = this.named(key);
     if (this.signingIn || !at) return;
@@ -238,8 +242,8 @@ export class BoardHub {
     this.publish();
     cx.spawn(async (cx) => {
       try {
-        await at.tracker.signIn();
-        this.setup[at.tracker.name] = false;
+        await at.tracker.signIn(at.board);
+        this.setup[at.tracker.account(at.board)] = false;
       } catch (e) {
         this.loadOf(key).error = `Couldn't sign in to ${at.tracker.title}: ${e.message}`;
       }
@@ -309,7 +313,7 @@ export class BoardHub {
       try {
         await tracker.started(s.ref, s.plan);
       } catch (e) {
-        this.fail(tracker, e, "move it", true);
+        this.fail(tracker, s.ref, e, "move it", true);
         return;
       }
       this.refresh(cx);

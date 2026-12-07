@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, layout, run, readTextFile, watchFolder } from "herdr";
+import { parseProjects, resolve, use } from "./project-settings.js";
 
 // Its block in my-main's sidebar (mods/patcher/patches/sidebar-inbox.patch): hidden while turned off.
 const BLOCK = "inbox";
@@ -18,10 +19,10 @@ const SOURCES = {
   github: { name: "GitHub", key: "inbox.github", timeout: 60000, icon: "mods/inbox/github.svg", color: null,
     args: (c) => ["github", ...c.github.flat()], done: (item) => ["github-done", item.account], doneTip: "Done (also on GitHub)" },
   linear: { name: "Linear", key: "inbox.linear", timeout: 60000, icon: "mods/inbox/linear.svg", color: "#5e6ad2",
-    args: () => ["linear"], done: () => ["linear-read"], doneTip: "Done (also read on Linear)" },
+    args: (c) => ["linear", ...c.linear], done: (item) => ["linear-read", item.account ?? "-"], doneTip: "Done (also read on Linear)" },
 };
 // What projects.json turns on (see setting()): none until it's read.
-const NO_SOURCES = { gitlab: [], github: [], linear: false };
+const NO_SOURCES = { gitlab: [], github: [], linear: [] };
 const READ_KEY = "inbox.read";
 const OLDER_KEY = "inbox.older-open";
 const DRAFTS_KEY = "inbox.drafts-open";
@@ -109,11 +110,6 @@ function save(key, value) {
   } catch {}
 }
 
-// projects.json allows // and /* */ comments: blank them outside strings. Same as claude-new's
-// (a mod can't import another's files).
-const uncomment = (text) =>
-  text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m.startsWith('"') ? m : m.replace(/[^\n]/g, " ")));
-
 function parse(result) {
   try {
     return JSON.parse(result.stdout);
@@ -175,22 +171,24 @@ export default class Inbox extends View {
     });
   }
 
-  // A project's "inbox": { "gitlab": true, "github": true, "linear": true } in projects.json adds
-  // that source for its repo (key: the folder as written there). GitLab and GitHub read only the
-  // projects its remotes point at, GitHub as the repo's github.account, else the top level's, else
-  // gh's active one ("-"). Linear is one account: on when any project turns it on. All off by
-  // default. A file that doesn't parse keeps the last settings.
+  // Each project's "inbox": { "gitlab": true, "github": true, "linear": true } in projects.json, through
+  // its layers (./project-settings.js: the project, its profile, the top level), adds that source for
+  // its repo (key: the folder as written there); only repos listed under "projects" count. GitLab and
+  // GitHub read only the projects its remotes point at, GitHub as the repo's github.account, else gh's
+  // active one ("-"). Linear is one account per profile ("-" without one): each that a project turns
+  // on is read. All off by default. A file or project that can't be read keeps the last settings.
   async setting() {
     try {
-      const raw = await readTextFile(`${appHome()}/projects.json`);
-      if (raw === null) return NO_SOURCES;
-      const file = JSON.parse(uncomment(raw)) ?? {};
-      const projects = Object.entries(file.projects ?? {});
-      const on = (name) => projects.filter(([, p]) => p?.inbox?.[name] === true);
+      const file = parseProjects(await readTextFile(`${appHome()}/projects.json`));
+      const repos = Object.keys(file.projects ?? {}).map((key) => {
+        const r = resolve(file, key);
+        return { key, profile: r.profile, values: use(r, ["inbox.gitlab", "inbox.github", "inbox.linear", "github.account"]) };
+      });
+      const on = (name) => repos.filter((r) => r.values.inbox[name]);
       return {
-        gitlab: on("gitlab").map(([key]) => key),
-        github: on("github").map(([key, p]) => [key, String(p.github?.account ?? file.github?.account ?? "-")]),
-        linear: on("linear").length > 0,
+        gitlab: on("gitlab").map((r) => r.key),
+        github: on("github").map((r) => [r.key, r.values.github.account ?? "-"]),
+        linear: [...new Set(on("linear").map((r) => r.profile ?? "-"))],
       };
     } catch {
       return this.config;
@@ -212,7 +210,7 @@ export default class Inbox extends View {
 
   // The sources asked and listed: those a project turns on.
   sources() {
-    return Object.keys(SOURCES).filter((s) => (s === "linear" ? this.config.linear : this.config[s].length > 0));
+    return Object.keys(SOURCES).filter((s) => this.config[s].length > 0);
   }
 
   // Another copy of this mod may have marked things read: always start from what's stored.

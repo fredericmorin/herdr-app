@@ -14,9 +14,10 @@ usage: worktree.sh [options] [-- prompt...]
        EOF
        worktree.sh --prepare [-C <folder>] [--machine <name>] [-b <branch>] [-B <base-ref>] [-n <name>] [--no-fetch]
 
-Fork the current Claude Code session (or start a fresh one with --fresh) in a new
-worktree of the session's repo: a new Herdr space made by Herdr's worktree dialog,
-so the project's projects.json setup runs before Claude starts.
+Fork the current Claude Code session (or start a fresh one with --fresh, or resume
+another one by its id with --resume) in a new worktree of the session's repo: a new
+Herdr space made by Herdr's worktree dialog, so the project's projects.json setup
+runs before Claude starts.
   -b, --branch  branch for the worktree; one that exists is checked out, and one
                 already checked out only gets its space shown (no session starts)
                 (default: the --name, else <current-branch>_fork; numbered when taken)
@@ -27,6 +28,9 @@ so the project's projects.json setup runs before Claude starts.
   -C, --folder  a folder of the repo (default: the folder Claude started in, else .)
   --machine     the machine that folder is on (`hc machine ls`; default: this one)
   --fresh       start a new Claude session instead of forking this one's history
+  -r, --resume  resume that Claude session (its id) instead of forking this one, e.g. a
+                removed worktree's session with -b <its branch>; it must be in this
+                session's Claude config dir (on --machine, that machine's)
   -m, --model   model for the new session (passed as claude --model, e.g. opus)
   --effort      effort level for the new session (passed as claude --effort)
   --background  keep the shown space: the new worktree space opens without being shown
@@ -75,7 +79,7 @@ if [ "${1:-}" = "--args-stdin" ]; then
   set -- ${ARGV[@]+"${ARGV[@]}"}
 fi
 
-NAME="" PROMPT="" FRESH="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE="" BACKGROUND=""
+NAME="" PROMPT="" FRESH="" RESUME="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE="" BACKGROUND=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -b|--branch) BRANCH="$2"; shift 2 ;;
@@ -86,6 +90,7 @@ while [ $# -gt 0 ]; do
     --no-fetch) NO_FETCH=1; shift ;;
     --prepare) PREPARE=1; shift ;;
     --fresh) FRESH=1; shift ;;
+    -r|--resume) RESUME="$2"; shift 2 ;;
     -m|--model) MODEL="$2"; shift 2 ;;
     --effort) EFFORT="$2"; shift 2 ;;
     --background) BACKGROUND=1; shift ;;
@@ -95,6 +100,7 @@ while [ $# -gt 0 ]; do
     *) PROMPT="$*"; break ;;
   esac
 done
+[ -z "$FRESH" ] || [ -z "$RESUME" ] || { echo "error: --fresh and --resume don't go together" >&2; exit 2; }
 
 command -v jq >/dev/null 2>&1 || { echo "error: jq not found on PATH" >&2; exit 1; }
 
@@ -118,7 +124,7 @@ if [ -z "$PREPARE" ]; then
     STARTED_IN=$(jq -r '.cwd // empty' "$CFG/sessions/$CLAUDE_PID.json")
   fi
   [ -n "$SID" ] || SID="${CLAUDE_CODE_SESSION_ID:-}"
-  [ -n "$FRESH" ] || [ -n "$SID" ] || {
+  [ -n "$FRESH" ] || [ -n "$RESUME" ] || [ -n "$SID" ] || {
     echo "error: could not resolve the current Claude session id (run from inside a Claude Code session)" >&2
     exit 1
   }
@@ -126,9 +132,14 @@ if [ -z "$PREPARE" ]; then
 
   CMD=(claude)
   # The new terminal doesn't inherit this session's environment: --resume looks for the session in
-  # this config dir. Another machine has its own.
-  [ -n "$MACHINE" ] || CMD=(env "CLAUDE_CONFIG_DIR=$CFG" claude)
-  [ -n "$FRESH" ] || CMD+=(--resume "$SID" --fork-session)
+  # this config dir. Another machine has its own. Unset, Claude's default is ~/.claude with
+  # ~/.claude.json: setting it to ~/.claude would move the latter.
+  [ -n "$MACHINE" ] || [ -z "${CLAUDE_CONFIG_DIR:-}" ] || CMD=(env "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR" claude)
+  if [ -n "$RESUME" ]; then
+    CMD+=(--resume "$RESUME")
+  elif [ -z "$FRESH" ]; then
+    CMD+=(--resume "$SID" --fork-session)
+  fi
   [ -z "$MODEL" ] || CMD+=(--model "$MODEL")
   [ -z "$EFFORT" ] || CMD+=(--effort "$EFFORT")
   [ -z "$NAME" ] || CMD+=(--name "$NAME")
@@ -270,7 +281,9 @@ done
 initializing "$BRANCH" && { echo "error: git worktree add still running after 600s in $WT_PATH" >&2; exit 1; }
 [ -n "$(worktree_of "$BRANCH")" ] || fail "git worktree add failed for $BRANCH; see Herdr's toasts"
 
-if [ -n "$FRESH" ]; then
+if [ -n "$RESUME" ]; then
+  echo "session:        $RESUME (resumed)"
+elif [ -n "$FRESH" ]; then
   echo "session:        fresh"
 else
   echo "forked session: $SID"

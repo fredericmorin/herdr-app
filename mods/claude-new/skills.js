@@ -4,18 +4,24 @@
 // files, so each of those mods has this same file. Change claude-new's, then copy it over the other:
 //   cp mods/claude-new/skills.js mods/issue-board/
 //
-// The skills are this computer's: <config dir>/skills/*/SKILL.md (projects.json's board.claudeConfig for
-// the folder's repo, via claude-new/config-dir.mjs, else ~/.claude: what claude.sh starts Claude with) and
-// <repo>/.claude/skills/*/SKILL.md. Plugin and built-in skills aren't listed.
+// The skills are this computer's, under their source: Project (<repo>/.claude/skills/*/SKILL.md), User
+// (<config dir>/skills/*/SKILL.md: projects.json's board.claudeConfig for the folder's repo, via
+// claude-new/config-dir.mjs, else ~/.claude: what claude.sh starts Claude with) and Plugins (the skills/ of
+// the plugins that are on, as <plugin>:<skill>). Built-in and claude.ai skills aren't listed.
 //
 // Use: new Skills(cx, dialog, into) in init, after dialog.text(into, …) for the prompt field; then
 // load(folder, on, cx); draw render(t) beside the fields (its height follows theirs).
 import { div } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
-import { exec, home, appHome, readTextFile } from "herdr";
+import { exec, home, appHome, readTextFile, window } from "herdr";
 import * as fs from "fs/promises";
 
 const WIDTH = 200;
+
+// A JSON file's value; {} when it's absent or invalid.
+async function readJson(path) {
+  try { return JSON.parse((await readTextFile(path)) ?? "{}") ?? {}; } catch { return {}; }
+}
 
 // A one-line field of a SKILL.md's frontmatter, without quotes; undefined when absent.
 function frontmatter(text, key) {
@@ -36,6 +42,32 @@ async function skillsIn(dir) {
     names.push(frontmatter(text, "name") || entry);
   }
   return names;
+}
+
+// The skills of the plugins on for a session in folder (top: its checkout, main: its repo's main checkout),
+// as claude-context/context.mjs reads them: installed for you, or for this project; on only when the first
+// settings file that names the plugin (managed, local, project, user) says true, as Claude Code takes it.
+async function pluginSkills(config, folder, top, main) {
+  const project = top ?? folder;
+  const managed = window()?.platform === "macos"
+    ? "/Library/Application Support/ClaudeCode/managed-settings.json" : "/etc/claude-code/managed-settings.json";
+  const files = [managed, project && `${project}/.claude/settings.local.json`,
+    project && `${project}/.claude/settings.json`, `${config}/settings.json`];
+  const settings = [];
+  for (const file of files) settings.push(file ? await readJson(file) : {});
+  const installed = (await readJson(`${config}/plugins/installed_plugins.json`)).plugins ?? {};
+  const projects = [folder, top, main].filter(Boolean);
+  const names = new Set();
+  for (const [key, entries] of Object.entries(installed)) {
+    const decides = settings.find((s) => s.enabledPlugins?.[key] !== undefined);
+    if (decides?.enabledPlugins[key] !== true) continue;
+    const plugin = key.split("@")[0];
+    for (const entry of entries ?? []) {
+      if (entry.scope !== "user" && !projects.includes(entry.projectPath)) continue;
+      for (const name of await skillsIn(`${entry.installPath}/skills`)) names.add(`${plugin}:${name}`);
+    }
+  }
+  return [...names];
 }
 
 // The names matching query, best first: those containing it, by where it starts; then those with its
@@ -71,7 +103,8 @@ export class Skills {
     this.dialog = dialog;
     this.into = into;
     this.changed = changed;
-    this.names = null; // null while reading
+    this.names = null; // every skill, in source order; null while reading
+    this.groups = [];  // { label, names } per source that has skills
     this.empty = "";   // why there are none: an error, or another machine
     this.search = InputState.new({ placeholder: "Search skills" });
     // Enter reaches this twice (see dialog.js): adding clears the search, so the second does nothing.
@@ -91,21 +124,33 @@ export class Skills {
     }
     cx.spawn(async (cx) => {
       try {
-        const dirs = [];
         let config = null;
+        let top = null;
+        let main = null;
         if (folder) {
           const r = await exec("node", [`${appHome()}/mods/claude-new/config-dir.mjs`, folder]);
           if (r.code !== 0) throw new Error(r.stderr.trim() || `config-dir.mjs exited ${r.code}`);
           config = r.stdout.trim() || null;
           // Outside git, or a folder that's gone (exec rejects): no project skills, the personal ones still count.
-          let top = null;
-          try { top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder }); } catch {}
-          if (top?.code === 0 && top.stdout.trim()) dirs.push(`${top.stdout.trim()}/.claude/skills`);
+          let git = null;
+          try {
+            git = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd: folder });
+          } catch {}
+          const [checkout, common] = git?.code === 0 ? git.stdout.trim().split("\n") : [];
+          if (checkout && common) {
+            top = checkout;
+            main = common.endsWith("/.git") ? common.slice(0, -5) : common;
+          }
         }
-        dirs.unshift(`${config ?? `${home()}/.claude`}/skills`);
-        const all = new Set();
-        for (const dir of dirs) for (const name of await skillsIn(dir)) all.add(name);
-        this.names = [...all].sort((a, b) => a.localeCompare(b));
+        config ??= `${home()}/.claude`;
+        const byName = (a, b) => a.localeCompare(b);
+        const user = (await skillsIn(`${config}/skills`)).sort(byName);
+        // A personal skill wins over a project one of the same name, as in Claude Code: it's listed under User.
+        const project = top ? (await skillsIn(`${top}/.claude/skills`)).filter((n) => !user.includes(n)).sort(byName) : [];
+        const plugins = (await pluginSkills(config, folder, top, main)).sort(byName);
+        this.groups = [{ label: "Project", names: project }, { label: "User", names: user }, { label: "Plugins", names: plugins }]
+          .filter((g) => g.names.length);
+        this.names = this.groups.flatMap((g) => g.names);
         if (!this.names.length) this.empty = "No skills found.";
       } catch (error) {
         this.names = [];
@@ -135,14 +180,21 @@ export class Skills {
     const query = this.search.value().trim();
     const shown = match(this.names ?? [], query);
     const line = this.names === null ? "Reading skills…" : !this.names.length ? this.empty : !shown.length ? "No match." : null;
+    // Each source's matches under its name, best first. While searching, the sources go by their best match, so
+    // the first skill shown is the one Enter adds.
+    const groups = this.groups.map((g) => ({ label: g.label, names: shown.filter((name) => g.names.includes(name)) }))
+      .filter((g) => g.names.length);
+    if (query) groups.sort((a, b) => shown.indexOf(a.names[0]) - shown.indexOf(b.names[0]));
     // Absolute inside: the list scrolls in the height the fields beside it take, never adding to it.
     return div().w(WIDTH).flex_shrink_0().relative()
       .child(v_flex().absolute().inset_0().gap(6)
         .child(this.dialog.field(t, "skills"))
         .child(v_flex().id("skills-list").flex_1().min_h(0).overflow_y_scrollbar()
           .when(Boolean(line), (el) => el.child(div().px(8).py(4).text_size(11).text_color(t.dim).child(line)))
-          .children(shown.map((name, i) => div().id(`skill-${name}`).px(8).py(3).rounded(6).truncate()
-            .text_size(12.5).cursor_pointer().when(Boolean(query) && i === 0, (el) => el.bg(t.selected))
-            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.add(name, cx)).child(`/${name}`)))));
+          .children(groups.flatMap((g, gi) => [
+            div().px(8).pt(gi === 0 ? 0 : 8).pb(2).text_size(11).font_semibold().text_color(t.dim).child(g.label),
+            ...g.names.map((name) => div().id(`skill-${name}`).px(8).py(3).rounded(6).truncate()
+              .text_size(12.5).cursor_pointer().when(Boolean(query) && name === shown[0], (el) => el.bg(t.selected))
+              .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.add(name, cx)).child(`/${name}`))]))));
   }
 }

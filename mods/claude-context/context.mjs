@@ -277,9 +277,9 @@ function lastListing() {
 }
 const listing = lastListing();
 
-// Skills. A plugin turned off in a settings file (enabledPlugins false) still lists its skills, with pluginOff:
-// the settings file that turns it off. Likewise claude.ai's skills with syncOff, when syncClaudeAiSkills is false
-// (only false counts; read from managed, user and local settings, not project settings).
+// Skills. An installed plugin that isn't on still lists its skills, with pluginOff: the settings file that turns it
+// off, or "unset" when no settings file names it. Likewise claude.ai's skills with syncOff, when syncClaudeAiSkills
+// is false (only false counts; read from managed, user and local settings, not project settings).
 const skills = [];
 const syncOff = ["managed", "local", "user"].find((s) => settingsData[s].syncClaudeAiSkills === false) ?? null;
 function addSkills(dir, { group, scope, source, prefix = "", plugin = null, pluginOff = null, syncOff = null }) {
@@ -307,9 +307,10 @@ addSkills(join(projectRoot, ".claude", "skills"), { scope: "project", source: "p
 const installed = json(join(config, "plugins", "installed_plugins.json"))?.plugins ?? {};
 const projects = new Set([folder, top, main].filter(Boolean));
 for (const [key, entries] of Object.entries(installed)) {
-  // Off only when a settings file says false (an installed plugin with no entry counts as on).
+  // On only when the settings file that decides says true, as Claude Code takes it (`claude plugin list`): installing
+  // writes true, and an installed plugin with no entry, or a list of versions, is off.
   const decides = ["managed", "local", "project", "user"].find((s) => settingsData[s].enabledPlugins?.[key] !== undefined);
-  const pluginOff = decides && settingsData[decides].enabledPlugins[key] === false ? decides : null;
+  const pluginOff = !decides ? "unset" : settingsData[decides].enabledPlugins[key] === true ? null : decides;
   const name = key.split("@")[0];
   for (const e of entries ?? []) {
     if (e.scope !== "user" && !projects.has(e.projectPath)) continue;

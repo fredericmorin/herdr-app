@@ -11,8 +11,9 @@
 //   switch: Claude Code's skillOverrides, written to the level picked above the list: .claude/settings.local.json
 //   (only you, here; the default), .claude/settings.json (everyone with the repo) or the user settings (you, in
 //   every project). Each source group has a switch too: all its skills; for a plugin, the plugin
-//   (enabledPlugins); for claude.ai's skills, their sync (syncClaudeAiSkills false in the user settings: every
-//   project). A family turned off that way lists its skills greyed out.
+//   (enabledPlugins: Claude Code turns plugin skills on or off only with their plugin); for claude.ai's skills,
+//   their sync (syncClaudeAiSkills false in the user settings: every project). A family turned off that way lists
+//   its skills greyed out.
 // Saving goes to the real file behind a symlink, and only if it hasn't changed on disk since it was opened.
 // cmd-s (`claude-context.save`, keys.json's mod:claude-context) saves the open file.
 // Props { space }: the Context tab's space. Its folder and repo come from the status hub (status.git).
@@ -36,9 +37,11 @@ const TYPES = ["feedback", "project", "user", "reference"];
 const RANK = { on: 0, "name-only": 1, "user-invocable-only": 2, off: 3 };
 const ORDER = ["managed", "local", "project", "user"];
 const FILE = { managed: "managed settings", local: "settings.local.json", project: "settings.json", user: "user settings" };
-// What turns a skill off with its whole family, over its own switch: its plugin (enabledPlugins false), or
-// claude.ai's sync (syncClaudeAiSkills false). [what, the settings source], or null.
+// What turns a skill off with its whole family, over its own switch: its plugin (not true in enabledPlugins), or
+// claude.ai's sync (syncClaudeAiSkills false). [what, the settings source or "unset"], or null.
 const familyOff = (s) => (s.pluginOff ? ["plugin", s.pluginOff] : s.syncOff ? ["claude.ai sync", s.syncOff] : null);
+// Where a family is off: a plugin that no settings file names is off ("unset").
+const offIn = (source) => (source === "unset" ? "off: no settings file turns it on" : `off in ${FILE[source]}`);
 // Where skills come from, in list order inside a blast radius; plugins (keyed name@marketplace) go before project.
 const SOURCES = ["user", "claude.ai", "built in", "plugin", "project", "settings only"];
 const sourceRank = (key) => (SOURCES.includes(key) ? SOURCES.indexOf(key) : SOURCES.indexOf("plugin"));
@@ -79,16 +82,34 @@ function placeOf(space, ps) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
 }
 
-// A skill's value in one settings file's skillOverrides: its name's, or for a plugin or claude.ai skill also its
-// bare name's; the stricter of them, as Claude takes it. undefined when neither is set.
+// The names a skill's skillOverrides entry can have, in the order Claude reads them: its full name, then a
+// claude.ai skill's bare name.
+const names = (skill) => (skill.name === skill.bare ? [skill.name] : [skill.name, skill.bare]);
+const known = (v) => (typeof v === "string" && v in RANK ? v : undefined);
+
+// A skill's value in one settings file's skillOverrides: its full name's, else its bare name's. undefined when
+// neither is set.
 function valueIn(overrides, skill) {
-  const keys = skill.name === skill.bare ? [skill.name] : [skill.name, skill.bare];
-  let value;
-  for (const key of keys) {
-    const v = overrides?.[key];
-    if (typeof v === "string" && v in RANK && (value === undefined || RANK[v] > RANK[value])) value = v;
+  return names(skill).map((key) => known(overrides?.[key])).find(Boolean);
+}
+
+// A skill's on/off as Claude takes it from the settings files' skillOverrides (levels: { managed, local, project,
+// user }): { value, source } (source null: nobody set it, so on). Its full name set in any file wins over its bare
+// name, each read in ORDER; managed settings' bare name still wins when it's stricter, unless they name the skill in
+// full. A plugin's skills don't read skillOverrides: only their plugin turns them off.
+function resolve(skill, levels) {
+  if (skill.plugin) return { value: "on", source: null };
+  let found = null;
+  for (const key of names(skill)) {
+    const source = ORDER.find((s) => known(levels[s]?.[key]));
+    if (source) {
+      found = { value: levels[source][key], source };
+      break;
+    }
   }
-  return value;
+  const managed = skill.name !== skill.bare && !known(levels.managed?.[skill.name]) ? known(levels.managed?.[skill.bare]) : undefined;
+  if (managed && (!found || RANK[managed] > RANK[found.value])) found = { value: managed, source: "managed" };
+  return found ?? { value: "on", source: null };
 }
 
 export default class ClaudeContext extends View {
@@ -329,11 +350,7 @@ export default class ClaudeContext extends View {
 
   // A skill's on/off as Claude takes it: { value, source } (source null: nobody set it, so on).
   effective(skill) {
-    for (const source of ORDER) {
-      const value = valueIn(this.data.settings[source]?.overrides, skill);
-      if (value) return { value, source };
-    }
-    return { value: "on", source: null };
+    return resolve(skill, Object.fromEntries(ORDER.map((s) => [s, this.data.settings[s]?.overrides])));
   }
 
   // What a skill adds to the skill listing Claude gets at the start of a session, in characters: its entry as the
@@ -359,32 +376,40 @@ export default class ClaudeContext extends View {
   toggle(skill, cx) {
     const family = familyOff(skill);
     if (family) {
-      this.notice = `${family[0] === "plugin" ? `The ${skill.plugin} plugin` : "claude.ai sync"} is off in ${FILE[family[1]]}: turn it on first (its group's switch).`;
+      this.notice = `${family[0] === "plugin" ? `The ${skill.plugin} plugin` : "claude.ai sync"} is ${offIn(family[1])}: turn it on first (its group's switch).`;
+      return;
+    }
+    if (skill.plugin) {
+      this.notice = `Claude Code turns a plugin's skills on or off only with the plugin: the ${skill.plugin} switch, above its skills.`;
       return;
     }
     this.setSkills([skill], this.effective(skill).value === "off" ? "on" : "off", cx);
   }
 
-  // Sets skills on or off ("on" | "off") at the target level: skillOverrides in that settings file, in one
-  // write. An entry that only repeats what the files read after it say is left out, so turning a skill back on
-  // removes its entry. A skill a file read before the target sets otherwise is left as it is, and said.
+  // Sets skills on or off ("on" | "off") at the target level: skillOverrides in that settings file, under the
+  // skill's full name, in one write. An entry that only repeats what the files read after it say is left out, so
+  // turning a skill back on removes its entry. A skill a file read before the target decides is left as it is, and
+  // said when it decides otherwise. Plugin skills have no entry: their plugin's switch turns them on or off.
   setSkills(skills, want, cx) {
     const settings = this.data.settings;
     const target = this.target;
     const at = ORDER.indexOf(target);
+    const levels = Object.fromEntries(ORDER.map((s) => [s, settings[s].overrides ?? {}]));
     const changes = [];
     const blocked = [];
-    for (const skill of skills.filter((s) => !familyOff(s))) {
-      const before = ORDER.slice(0, at).find((s) => valueIn(settings[s].overrides, skill));
-      if (before) {
-        if (valueIn(settings[before].overrides, skill) !== want) blocked.push([skill, before]);
+    for (const skill of skills.filter((s) => !familyOff(s) && !s.plugin)) {
+      const own = { ...levels[target] };
+      for (const key of names(skill)) delete own[key];
+      const result = resolve(skill, { ...levels, [target]: { ...own, [skill.name]: want } });
+      if (result.source !== target) {
+        if (result.value !== want) blocked.push([skill, result.source, result.value]);
         continue;
       }
-      const after = ORDER.slice(at + 1).map((s) => valueIn(settings[s].overrides, skill)).find(Boolean) ?? "on";
+      const after = resolve(skill, Object.fromEntries(ORDER.slice(at + 1).map((s) => [s, levels[s]]))).value;
       changes.push([skill, want === after ? null : want]);
     }
     this.notice = blocked.length === 1
-      ? `${FILE[blocked[0][1]]} sets /${blocked[0][0].name} to "${valueIn(settings[blocked[0][1]].overrides, blocked[0][0])}" and wins over ${FILE[target]}: change it there.`
+      ? `${FILE[blocked[0][1]]} sets /${blocked[0][0].name} to "${blocked[0][2]}" and wins over ${FILE[target]}: change it there.`
       : blocked.length > 1
         ? `${blocked.length} skills are set in ${[...new Set(blocked.map(([, s]) => FILE[s]))].join(" and ")}, which wins over ${FILE[target]}: change them there.`
         : null;
@@ -402,18 +427,19 @@ export default class ClaudeContext extends View {
   }
 
   // Turns a plugin (name@marketplace) on or off at the target level: enabledPlugins in that settings file,
-  // read like skillOverrides (local, project, then user; no entry anywhere: on, as it's installed).
+  // read like skillOverrides (managed, local, project, then user). Only true is on: no entry anywhere is off.
   setPlugin(key, on, cx) {
     const settings = this.data.settings;
     const target = this.target;
     const at = ORDER.indexOf(target);
     const before = ORDER.slice(0, at).find((s) => settings[s].plugins?.[key] !== undefined);
     if (before) {
-      this.notice = settings[before].plugins[key] === on ? null
-        : `${FILE[before]} turns the ${key} plugin ${settings[before].plugins[key] ? "on" : "off"} and wins over ${FILE[target]}: change it there.`;
+      const says = settings[before].plugins[key] === true;
+      this.notice = says === on ? null
+        : `${FILE[before]} turns the ${key} plugin ${says ? "on" : "off"} and wins over ${FILE[target]}: change it there.`;
       return;
     }
-    const after = ORDER.slice(at + 1).map((s) => settings[s].plugins?.[key]).find((v) => v !== undefined) ?? true;
+    const after = ORDER.slice(at + 1).map((s) => settings[s].plugins?.[key]).find((v) => v !== undefined) === true;
     this.notice = null;
     this.writeSettings(target, (obj) => {
       const plugins = { ...(obj.enabledPlugins ?? {}) };
@@ -657,7 +683,7 @@ export default class ClaudeContext extends View {
         : key === "built in" ? ["Built into Claude Code", "no file"]
         : key === "project" ? ["Project skills", ".claude/skills"]
         : key === "settings only" ? ["Only in settings", "skillOverrides names with no skill found"]
-        : [`Plugin ${key}`, `${skills[0].scope.replace("plugin · ", "")} install${skills[0].pluginOff ? ` · off in ${FILE[skills[0].pluginOff]}` : ""}`];
+        : [`Plugin ${key}`, `${skills[0].scope.replace("plugin · ", "")} install${skills[0].pluginOff ? ` · ${offIn(skills[0].pluginOff)}` : ""}`];
       // A group's switch: a plugin's turns the plugin on or off (enabledPlugins); claude.ai's turns its sync on or
       // off (syncClaudeAiSkills, user settings); any other's turns all its skills off, or back on once they're
       // all off (skillOverrides).
@@ -708,7 +734,7 @@ export default class ClaudeContext extends View {
         for (const l of LEVELS) {
           if (plugin) {
             const v = d.settings[l].plugins?.[plugin];
-            values[l] = v === true ? "on" : v === false ? "off" : undefined;
+            values[l] = v === undefined ? undefined : v === true ? "on" : "off";
           } else values[l] = l === "project" ? "n/a" : d.settings[l].sync === false ? "off" : undefined;
         }
         const decides = plugin ? ORDER.find((l) => d.settings[l].plugins?.[plugin] !== undefined) : syncOff;
@@ -727,7 +753,8 @@ export default class ClaudeContext extends View {
         const off = eff.value === "off" || Boolean(family);
         const chars = this.listedChars(s);
         const usage = this.usage ? `${runs.length} run${runs.length === 1 ? "" : "s"}${runs.length ? ` · ${runs.filter(here).length} here · ${ago(runs[0].at)}` : ""}` : "";
-        const values = Object.fromEntries(LEVELS.map((l) => [l, valueIn(d.settings[l].overrides, s)]));
+        // A plugin's skills don't read skillOverrides: n/a at every level.
+        const values = Object.fromEntries(LEVELS.map((l) => [l, s.plugin ? "n/a" : valueIn(d.settings[l].overrides, s)]));
         return row(`skill-${s.name}`, this.selected.skills === s.name, select(s.name))
           .child(h_flex().gap(6).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(off ? t.dim : t.foreground)

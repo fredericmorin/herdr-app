@@ -70,8 +70,8 @@ diff -ru a/mods/new-menu/main.js b/mods/new-menu/main.js
    }
  }
 diff -ruN a/mods/sheet-side/main.js b/mods/sheet-side/main.js
---- a/mods/sheet-side/main.js	2026-12-06 17:25:51
-+++ b/mods/sheet-side/main.js	2026-12-06 18:14:01
+--- a/mods/sheet-side/main.js	2026-12-08 10:35:21
++++ b/mods/sheet-side/main.js	2026-12-08 11:47:19
 @@ -71,7 +71,7 @@
    footer(t, narrow) {
      const machine = spaces().find(s => s.active)?.machine ?? null;
@@ -79,8 +79,8 @@ diff -ruN a/mods/sheet-side/main.js b/mods/sheet-side/main.js
 -    const openMachines = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320,
 +    const openMachines = () => openOverlay({ mod: "my-sheet-side", kind: "popup", width: 220, height: 320,
        props: { menu: "machines" } });
+     const { app, mode } = updates();
      const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
-       .relative().when(Boolean(updates().app.ready), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
 diff -ruN a/mods/sheet-side/menus.js b/mods/sheet-side/menus.js
 --- a/mods/sheet-side/menus.js	2026-12-06 17:25:51
 +++ b/mods/sheet-side/menus.js	2026-12-06 18:14:01
@@ -106,11 +106,20 @@ diff -ruN a/mods/sheet-side/spaces.js b/mods/sheet-side/spaces.js
  
    orderingDue(now, ms) {
 diff -ruN a/mods/sheet-tabs/main.js b/mods/sheet-tabs/main.js
---- a/mods/sheet-tabs/main.js	2026-12-06 17:25:51
-+++ b/mods/sheet-tabs/main.js	2026-12-06 18:14:01
-@@ -269,7 +269,7 @@
-           .children(shown.map(item)))
-         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
+--- a/mods/sheet-tabs/main.js	2026-12-08 10:35:21
++++ b/mods/sheet-tabs/main.js	2026-12-08 11:47:19
+@@ -325,7 +325,7 @@
+       .child(h_flex().id(`more-${side}`).h(22).px(7).items_center().rounded(11).text_size(11.5).font_medium()
+         .bg(t.raised).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+         .accessibility_label(`${hidden.length} more tabs`).tooltip(`${hidden.length} more`)
+-        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "sheet-tabs", kind: "popup", width: 220,
++        .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "my-sheet-tabs", kind: "popup", width: 220,
+           height: Math.min(310, hidden.length * 31 + 10), props: { hidden } }))
+         .child(side === "left" ? `‹ ${hidden.length}` : `${hidden.length} ›`));
+     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+@@ -366,7 +366,7 @@
+         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
+       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
        .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
 -        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
 +        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "my-new-menu", kind: "popup", width: 250, height: 512 }))))

@@ -12,7 +12,8 @@ layout runs the patcher. Every other patch is made on top of this one.
 - `mods/sheet-side` → `my-sheet-side`: the popups it opens on itself (the space right-click
   menu, the footer's machines menu) open the copy, and the space menu's worktree items open
   `my-worktree`.
-- `mods/sheet-tabs` → `my-sheet-tabs`: the + button opens `my-new-menu`.
+- `mods/sheet-tabs` → `my-sheet-tabs`: the + button opens `my-new-menu`, and the hidden-tab
+  counts at either end of the tab bar list those tabs in a popup of the copy.
 - `mods/new-menu` → `my-new-menu`: New worktree… and Open worktree… open `my-worktree`.
 
 Herdr's own `sheet-pane` (pane headers), `menu` (tab and terminal right-click menus) and
@@ -38,7 +39,9 @@ patches change them.
 - `mods/sheet-side/menus.js`: `SidebarMenu.spaceItems()`'s `worktree(label, action)` helper,
   `openOverlay({ mod: "worktree", kind: "dialog", …, props: { space: id, action } })`.
 - `mods/sheet-tabs/main.js`: the + button,
-  `button("tab-new", svg(…plus.svg…), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))`.
+  `button("tab-new", svg(…plus.svg…), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))`,
+  and (since 0.1.21) `render()`'s `more(side, hidden)` helper, the hidden-tab count whose click
+  opens `openOverlay({ mod: "sheet-tabs", kind: "popup", width: 220, …, props: { hidden } })`.
   Its icons load from Herdr's folders (`mods/sheet-tabs/foot-*.svg`, `mods/tabs/win-*.svg`),
   which stay, so the copy needs no asset changes.
 - `mods/new-menu/main.js`: the rows `this.row("worktree", …)` (New worktree…) and
@@ -59,3 +62,5 @@ settings.json.
 - `herdr-app status` shows `"layout": "my-main"` and a float `patcher` with 0×0 bounds.
 - Right-click a space (the menu is `my-sheet-side`'s), click + in the tab bar
   (`my-new-menu`), and the footer's machine button: each menu opens.
+- With more tabs than fit, click a hidden-tab count (`‹ 3`, `2 ›`): the list opens and Enter
+  or a click selects a tab.

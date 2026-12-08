@@ -239,9 +239,20 @@ def prepare(work):
         provisional = " [base only partly applied: provisional]"
         print("  Fix the base first; the feature patch results below use a partial base.")
     for name in patches[1:]:
-        r = git_apply(f"{work}/base", patch_file(work, name), "--check")
+        on = f"{work}/base"
+        needs = NEEDS.get(name, [])
+        if needs:
+            # Made on top of other feature patches: check it on the base plus those.
+            on = f"{work}/base-needs"
+            shutil.rmtree(on, ignore_errors=True)
+            shutil.copytree(f"{work}/base", on, symlinks=True)
+            for need in needs:
+                git_apply(on, patch_file(work, need))
+        r = git_apply(on, patch_file(work, name), "--check")
+        if needs:
+            shutil.rmtree(on)
         if r.returncode == 0:
-            print(f"  ok    {name}")
+            print(f"  ok    {name}" + (f" (on {', '.join(needs)} too, as NEEDS says)" if needs else ""))
         else:
             print(f"  FAIL  {name}{provisional}")
             for e in errors(r):

@@ -93,13 +93,18 @@ python3 -I $U mkpatch <name> $W   # -> $W/fixed/<name>.patch (add --u1 for one l
   the two patches apply in either order. `verify`'s reversed check catches the case you miss.
 - A feature patch made on top of another feature patch (its `.md`'s "Made on top of" names
   one, as `remove-locked-worktrees` names `project-worktree-settings`) is listed in `NEEDS`
-  in `upgrade.py`: `fix` builds its `a/` with it and `verify` applies it first.
+  in `upgrade.py`: `prepare` checks it on top of it, `fix` builds its `a/` with it and
+  `verify` applies it first.
 - Once `use-patched-copies` is in `$W/fixed`, run `prepare` again. Its feature-patch
   results are only provisional while the base fails. `prepare` uses `$W/fixed` over the
   installed patches and leaves `$W/fixed` alone. `fix` also builds on the fixed base.
 - A patch can still apply while its hook now means something else. The patch's `.md` is
   how you notice that, so read it for the patches that pass too, wherever Herdr changed
   their files.
+- The base makes the copies open each other, and a release can add a new place where an
+  original opens itself (0.1.21's hidden-tab popup: `openOverlay({ mod: "sheet-tabs", … })`).
+  Grep each changed original in `$W/new` for `mod: "` and point any new one at its copy in
+  the base, even when the base still applies.
 
 ## 4. Verify in scratch
 
@@ -146,7 +151,8 @@ python3 -I $U installed $W
 Run `python3 -I $U mods` again. Our mods aren't generated, so fix them in place. `check`
 doesn't run deferred rows, later async states or click handlers. So compare what each mod
 uses against the release notes and the current `herdr.d.ts`, `gpui-kit.d.ts` and
-`AGENTS.md`. Run `mods` again until it is clean.
+`AGENTS.md`. Run `mods` again until it is clean. `window()` is null during `herdr-app check`,
+so a mod that reads it while loading fails the check: use `window()?.platform`.
 
 Some of our mods copy the look of Herdr's, so they need checking by eye after a redesign.
 `inbox` sits in the sidebar under Agents and copies its heading and fold height (36 px:
@@ -172,31 +178,3 @@ Don't commit unless asked. When asked, commit only the patches, their docs and t
 you changed. Subject: `Patches apply again on Herdr <version>`, because `prepare` finds
 the last fixed version by it. Body: one bullet per patch, then a Checks paragraph (example:
 `git show 9f9f59d`).
-
-Then add one line under Past upgrades below for anything the next upgrade should know.
-
-## Past upgrades
-
-- **0.1.17:** Herdr added a name to the worktree dialog's `herdr` import, so our `notify`
-  went after it. Herdr began refusing to remove a locked worktree, which conflicted with
-  `remove-locked-worktrees`. After asking the user, we matched Herdr's new safety: the
-  space closes only once the removal succeeds (`worktree-jobs`).
-- **0.1.18:** `window()` became null during `herdr-app check`, so an own module reading
-  `window().platform` failed the check (`window()?.platform` fixed it). Herdr's Remove
-  worktree began closing the space and waiting for its terminals. The patch keeps that
-  block and queues the background removal after it.
-- **0.1.19:** The main layout was redone (`sheet-side`, `sheet-tabs`, `sheet-pane`, no
-  status row). `layouts/main.json` changed throughout, so `use-patched-copies` and every
-  patch that adds a block to the layout failed.
-- **0.1.20 (with 0.1.19's redesign):** The user chose to port to the new look: the copies
-  are now `sheet-side` and `sheet-tabs` (the space menu lives in `sheet-side/menus.js`);
-  `spaces`, `agents`, `tabs`, `menu` and `workspace-status` stopped being copies, and
-  `status-ticket-pr` was dropped with the status row (the focused session's ticket isn't
-  shown anywhere now). Herdr's own Settings screen fails `herdr-app check`
-  (`unavailableLayoutOptions`), hence the "fails like Herdr's" rule. This upgrade added
-  `NEEDS`, `mkpatch --u1`, the "NOT A COPY ANY MORE" report and the layout-id check.
-- **0.1.21:** The tab bar's scrollbar became hidden-tab counts whose popup opens
-  `sheet-tabs` itself, a new self-reference the base now points at `my-sheet-tabs`: look
-  for new `openOverlay({ mod: "<copy>" … })` calls in changed copies. `prepare` lists
-  `remove-locked-worktrees` as FAIL because it checks feature patches without `NEEDS`;
-  `verify` is the one to trust.

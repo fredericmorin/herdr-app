@@ -195,3 +195,8 @@ Then add one line under Past upgrades below for anything the next upgrade should
   shown anywhere now). Herdr's own Settings screen fails `herdr-app check`
   (`unavailableLayoutOptions`), hence the "fails like Herdr's" rule. This upgrade added
   `NEEDS`, `mkpatch --u1`, the "NOT A COPY ANY MORE" report and the layout-id check.
+- **0.1.21:** The tab bar's scrollbar became hidden-tab counts whose popup opens
+  `sheet-tabs` itself, a new self-reference the base now points at `my-sheet-tabs`: look
+  for new `openOverlay({ mod: "<copy>" … })` calls in changed copies. `prepare` lists
+  `remove-locked-worktrees` as FAIL because it checks feature patches without `NEEDS`;
+  `verify` is the one to trust.

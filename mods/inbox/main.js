@@ -78,10 +78,10 @@ const sourceOf = (item) => item.source ?? "gitlab";
 // Herdr's agents that wait on you, listed above the other rows: blocked (needs you) first, then
 // done (finished while you weren't looking; idle once you look), newest first. Herdr toasts them
 // itself, and their status is their read state: looking at one is what clears it.
-const AGENT_LABELS = { blocked: "needs you", done: "done" };
+const WAITING = new Set(["blocked", "done"]);
 const waitingAgents = () =>
   agents()
-    .filter((a) => a.status in AGENT_LABELS)
+    .filter((a) => WAITING.has(a.status))
     .sort((a, b) => (b.status === "blocked") - (a.status === "blocked") || (b.since ?? 0) - (a.since ?? 0));
 const showAgent = (a) => run("pane.focus", { pane: a.pane });
 
@@ -443,7 +443,7 @@ export default class Inbox extends View {
           .pl(13)
           .gap(6)
           .text_size(11)
-          .text_color(t.dim)
+          .text_color(t.muted)
           .child(div().flex_1().min_w(0).truncate().child(this.summary(item)))
           .child(div().flex_none().child(age(item.last))),
       );
@@ -472,14 +472,6 @@ export default class Inbox extends View {
           .when(Boolean(a.program.icon), (el) => el.child(agentIcon(a, t)))
           .when(title !== a.space_name, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(a.space_name)))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title)),
-      )
-      .child(
-        h_flex()
-          .pl(13)
-          .gap(6)
-          .text_size(11)
-          .child(div().flex_1().min_w(0).truncate().text_color(t[a.status]).child(AGENT_LABELS[a.status]))
-          .child(div().flex_none().text_color(t.dim).child(age(a.since))),
       );
   }
 

@@ -7,7 +7,7 @@
       "pane_gaps": "off"
     }
   },
-  "zoom": 0.8999999761581421,
+  "zoom": 1.0,
   "sounds": {
     "enabled": true
   },
@@ -18,5 +18,6 @@
   "terminal_scroll_speed": 1.0,
   "telemetry": false,
   "minimum_contrast": 1.0,
-  "appearance": "dark"
+  "appearance": "dark",
+  "updates": "notify"
 }

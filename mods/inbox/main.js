@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, layout, run, readTextFile, watchFolder } from "herdr";
+import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, layout, run, readTextFile, watchFolder, agents } from "herdr";
 import { parseProjects, resolve, use } from "./project-settings.js";
 
 // Its block in my-main's sidebar (mods/patcher/patches/sidebar-inbox.patch): hidden while turned off.
@@ -74,6 +74,26 @@ const lastAt = (item) => Math.max(0, ...activity(item).map((a) => a.at));
 const counted = (item) => item.unread && !item.draft;
 
 const sourceOf = (item) => item.source ?? "gitlab";
+
+// Herdr's agents that wait on you, listed above the other rows: blocked (needs you) first, then
+// done (finished while you weren't looking; idle once you look), newest first. Herdr toasts them
+// itself, and their status is their read state: looking at one is what clears it.
+const AGENT_LABELS = { blocked: "needs you", done: "done" };
+const waitingAgents = () =>
+  agents()
+    .filter((a) => a.status in AGENT_LABELS)
+    .sort((a, b) => (b.status === "blocked") - (a.status === "blocked") || (b.since ?? 0) - (a.since ?? 0));
+const showAgent = (a) => run("pane.focus", { pane: a.pane });
+
+// An agent's icon as the spaces rows draw it (`look` in mods/my-sheet-side/claude-icons.js, from
+// the space-row-badges patch): in the theme's blocked color between two "!" while it needs you, in
+// its done color once it finished unseen.
+function agentIcon(a, t) {
+  const glyph = svg(a.program.icon).size(12).flex_none().text_color(t[a.status]);
+  if (a.status !== "blocked") return glyph;
+  const mark = () => div().flex_none().text_size(11).font_bold().text_color(t.blocked).child("!");
+  return h_flex().flex_none().gap(1).items_center().child(mark()).child(glyph).child(mark());
+}
 
 function find(node, id) {
   if (!node) return null;
@@ -368,7 +388,7 @@ export default class Inbox extends View {
   }
 
   syncBadge() {
-    const count = this.enabled ? this.items().filter(counted).length : 0;
+    const count = this.enabled ? this.items().filter(counted).length + waitingAgents().length : 0;
     const text = count ? String(count) : null;
     if (text === this.badge) return;
     this.badge = text;
@@ -429,6 +449,40 @@ export default class Inbox extends View {
       );
   }
 
+  // An agent's row: its name as the Agents list picks it (the pane's, a named tab's, else what the
+  // program titled its terminal), after its space unless that's the same name (a worktree space's
+  // agent); a click shows it.
+  agentRow(t, a) {
+    const named = a.pane_name || (/^\d+$/.test(a.tab_name) ? "" : a.tab_name);
+    const title = named || a.title.replace(/^[^\p{L}\p{N}]+/u, "") || a.program.name;
+    return v_flex()
+      .id(`inbox-agent-${a.address}`)
+      .px(8)
+      .py(5)
+      .gap(1)
+      .rounded(6)
+      .hover((s) => s.bg(t.hover))
+      .tooltip(`${a.space_name} · ${a.tab_name}\n${a.title}`)
+      .on_click(() => showAgent(a))
+      .child(
+        h_flex()
+          .gap(6)
+          .items_center()
+          .child(div().size(7).flex_none().rounded(4).bg(t[a.status]))
+          .when(Boolean(a.program.icon), (el) => el.child(agentIcon(a, t)))
+          .when(title !== a.space_name, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(a.space_name)))
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title)),
+      )
+      .child(
+        h_flex()
+          .pl(13)
+          .gap(6)
+          .text_size(11)
+          .child(div().flex_1().min_w(0).truncate().text_color(t[a.status]).child(AGENT_LABELS[a.status]))
+          .child(div().flex_none().text_color(t.dim).child(age(a.since))),
+      );
+  }
+
   doneButton(t, item) {
     const stop = (_e, cx) => cx.stop_propagation();
     return div()
@@ -473,7 +527,7 @@ export default class Inbox extends View {
       .child(label);
   }
 
-  rail(t, items, count) {
+  rail(t, items, waiting, count) {
     return v_flex()
       .id("inbox-rail")
       .size_full()
@@ -484,7 +538,8 @@ export default class Inbox extends View {
       .tooltip(count ? `Inbox: ${count} unread` : "Inbox")
       .on_click((_e, cx) => {
         const item = items.find(counted);
-        if (item) cx.spawn(async (cx) => this.open(item, cx));
+        if (waiting.length > 0) showAgent(waiting[0]);
+        else if (item) cx.spawn(async (cx) => this.open(item, cx));
         else this.refresh(cx);
       })
       .child(svg("mods/inbox/inbox.svg").size(16).text_color(count ? t.foreground : t.dim))
@@ -563,14 +618,17 @@ export default class Inbox extends View {
     if (!this.enabled) return div().size_full().bg(t.chrome);
     this.reload();
     const items = this.items();
-    const count = items.filter(counted).length;
+    const waiting = waitingAgents();
+    const count = items.filter(counted).length + waiting.length;
+    // Agents change without a fetch: the badge follows them from here (it only calls setBadge on a change).
+    this.syncBadge();
     const collapsed = narrow();
     const hideList = this.syncSection(collapsed);
-    if (collapsed) return this.rail(t, items, count);
+    if (collapsed) return this.rail(t, items, waiting, count);
     const sources = this.sources();
     const errors = sources.filter((s) => this.errors[s]);
     const loading = sources.some((s) => !this.data[s] && !this.errors[s]);
-    const empty = !loading && items.length === 0 && errors.length === 0;
+    const empty = !loading && items.length === 0 && waiting.length === 0 && errors.length === 0;
     // The oldest of the sources' last fetches.
     const fetched = sources.map((s) => Date.parse(this.data[s]?.fetched_at ?? "")).filter((at) => at > 0);
     const fetchedAt = fetched.length ? Math.min(...fetched) : 0;
@@ -639,7 +697,7 @@ export default class Inbox extends View {
             .px(8)
             .pb(6)
             .overflow_y_scrollbar()
-            .children(this.rows(t, items)),
+            .children([...waiting.map((a) => this.agentRow(t, a)), ...this.rows(t, items)]),
         ),
       );
   }

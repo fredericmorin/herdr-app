@@ -1,7 +1,7 @@
 # sidebar-inbox
 
-Shows the `inbox` mod (GitLab, GitHub and Linear: what's waiting on you) in `my-main`'s sidebar, under the
-agents list.
+Shows the `inbox` mod (GitLab, GitHub and Linear: what's waiting on you, and the agents that need you or
+finished while you weren't looking) in `my-main`'s sidebar, under the agents list.
 
 Made on top of: `use-patched-copies`. Its hunk has the base's `"mod": "my-sheet-side"` line as
 context (it changes no line of the base).

@@ -37,6 +37,8 @@ runs before Claude starts.
                 (default: it's shown)
   -- prompt...  free text sent to the new session as its first message;
                 any words that are not options are taken as the prompt too
+                (a fork without one starts with "this is a new session, new focus"
+                in its prompt box, not sent)
   --args-stdin  read the whole argument string from stdin instead, so shell
                 metacharacters in the prompt reach the session verbatim;
                 options before the first standalone `--` are split on
@@ -139,6 +141,8 @@ if [ -z "$PREPARE" ]; then
     CMD+=(--resume "$RESUME")
   elif [ -z "$FRESH" ]; then
     CMD+=(--resume "$SID" --fork-session)
+    # --prefill (not in claude --help) leaves the text in the prompt box, unsent. Same text as claude-fork's.
+    [ -n "$PROMPT" ] || CMD+=(--prefill "this is a new session, new focus")
   fi
   [ -z "$MODEL" ] || CMD+=(--model "$MODEL")
   [ -z "$EFFORT" ] || CMD+=(--effort "$EFFORT")

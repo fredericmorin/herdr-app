@@ -73,7 +73,8 @@ export default class ClaudeFork extends View {
     const folder = session.cwd ?? target.cwd;
     // claude.sh gives the fork the repo's dir again (same repo, a worktree of it included).
     const launcher = dir === own ? `${appHome()}/mods/claude-new/claude.sh` : "claude";
-    const argv = [launcher, "--resume", session.sessionId, "--fork-session"];
+    // --prefill (not in claude --help) leaves the text in the prompt box, unsent. Same text as worktree.sh's.
+    const argv = [launcher, "--resume", session.sessionId, "--fork-session", "--prefill", "this is a new session, new focus"];
     if (!this.worktree) {
       // --resume finds sessions by the folder Claude started in, so the fork starts there too.
       run("tab.new", { space: target.space, folder, argv });

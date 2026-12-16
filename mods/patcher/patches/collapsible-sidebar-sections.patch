@@ -1,56 +1,73 @@
-diff -ru -U1 a/layouts/main.json b/layouts/main.json
---- a/layouts/main.json	2026-12-06 18:18:36
-+++ b/layouts/main.json	2026-12-06 18:18:37
-@@ -260,3 +260,3 @@
+diff -ruN -U1 a/layouts/main.json b/layouts/main.json
+--- a/layouts/main.json	2026-12-15 23:11:16
++++ b/layouts/main.json	2026-12-15 23:12:10
+@@ -247,2 +247,3 @@
+           "type": "column",
++          "resizable": false,
+           "divider": {
+@@ -260,3 +261,3 @@
                },
 -              "min": 90,
 +              "min": 31,
                "content": {
-@@ -274,3 +274,3 @@
+@@ -274,3 +275,3 @@
                },
 -              "min": 90,
 +              "min": 36,
                "content": {
-diff -ru -U1 a/mods/sheet-side/main.js b/mods/sheet-side/main.js
---- a/mods/sheet-side/main.js	2026-12-06 18:18:36
-+++ b/mods/sheet-side/main.js	2026-12-06 18:18:37
+diff -ruN -U1 a/mods/sheet-side/main.js b/mods/sheet-side/main.js
+--- a/mods/sheet-side/main.js	2026-12-15 23:11:16
++++ b/mods/sheet-side/main.js	2026-12-15 23:12:10
+@@ -2,3 +2,3 @@
+ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
++import { agents, checking, keys, layout, openOverlay, props, run, settings, spaces, theme, updates, window } from "herdr";
+ import { AgentList, groupedBySpace } from "./agents.js";
 @@ -14,2 +14,3 @@
      const persist = !checking();
 +    try { this.sectionFolded = JSON.parse(localStorage.getItem("section.folded") ?? "false") === true; } catch { this.sectionFolded = false; }
      if (this.part === "spaces") {
-@@ -102,2 +103,4 @@
+@@ -103,2 +104,5 @@
      const searchRow = mac && !narrow && !window()?.fullscreen;
 +    // Folded to its header: the search row (macOS) and the heading.
 +    const hideList = this.syncSection("spaces", (searchRow ? 28 : 0) + 31, narrow);
++    const resize = narrow ? null : this.resizeHandle(t, "spaces", ["agents", "inbox"], 1);
      const allSpaces = spaces();
-@@ -116,3 +119,3 @@
+@@ -113,2 +117,3 @@
+     return v_flex().size_full().min_h(0).text_size(13)
++      .id("sheet-spaces-section").relative().on_size_change(size => { this.sectionHeight = size.height; })
+       .on_window_mouse_move((e, cx) => {
+@@ -117,3 +122,3 @@
        .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
 -      .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
 +      .child(this.heading(t, narrow ? "" : this.sectionTitle(t, "Spaces")).mt(1).mx(narrow ? 0 : 8)
          .when(narrow, el => el.justify_center().px(0))
-@@ -127,3 +130,3 @@
+@@ -128,3 +133,4 @@
          .on_mouse_up("left", (_e, cx) => this.cancelSpaceDrag(cx))
 -        .children(spaceRows));
-+        .children(spaceRows).when(hideList, el => el.hidden()));
++        .children(spaceRows).when(hideList, el => el.hidden()))
++      .when(resize !== null, el => el.child(resize));
    }
-@@ -132,2 +135,3 @@
+@@ -133,2 +139,3 @@
      const grouped = groupedBySpace();
 +    const hideList = this.syncSection("agents", 36, narrow);
      const sort = this.button(t, "sheet-agent-sort", grouped ? "layers" : "clock",
-@@ -136,4 +140,4 @@
+@@ -137,4 +144,4 @@
      return v_flex().size_full().min_h(0).text_size(13)
 -      .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t)).mx(8).mt(6).child(sort)))
 -      .when(!narrow && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
 +      .when(!narrow, el => el.child(this.heading(t, this.sectionTitle(t, this.agentsTitle(t))).mx(8).mt(6).child(sort)))
 +      .when(!narrow && !hideList && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
          .tooltip("Older versions and agents inside tmux may not report it.")
-@@ -141,3 +145,3 @@
+@@ -142,3 +149,3 @@
        .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8)
 -        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow)))
 +        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow)).when(hideList, el => el.hidden()))
        .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
-@@ -147,2 +151,35 @@
- 
+@@ -146,2 +153,75 @@
+           .on_click(toggleSidebar).child("»"))));
++  }
++
 +  // Folds the list away (collapsible-sidebar-sections): its block shrinks to the header.
 +  foldSection(cx) {
 +    this.sectionFolded = !this.sectionFolded;
@@ -75,6 +92,46 @@ diff -ru -U1 a/mods/sheet-side/main.js b/mods/sheet-side/main.js
 +    return fold;
 +  }
 +
++  // The line at this list's edge, dragged here instead of by Herdr (`sidebar-lists` isn't resizable):
++  // Herdr resizes the two blocks that touch, and a folded one between two lists would take the drag.
++  // Trades height with the nearest unfolded list of `others` (unfolded ones are sized by weight).
++  // `side`: 1 when the edge is this list's bottom, -1 its top. Null when there's nothing to trade.
++  resizeHandle(t, id, others, side) {
++    const own = findNode(layout(), id);
++    const other = others.map((o) => findNode(layout(), o)).find((n) => n && !n.hidden && n.size?.weight);
++    if (!own?.size?.weight || !other) return null;
++    const handle = div().id("section-resize").absolute().left(0).right(0).h(6).cursor_row_resize()
++      .border_color(this.resizing ? t.accent : "#00000000").hover((s) => s.border_color(t.accent));
++    return (side === 1 ? handle.bottom(0).border_b(1) : handle.top(0).border_t(1))
++      .on_mouse_down("left", (e, cx) => {
++        cx.stop_propagation();
++        // Weight per pixel: the same for every list sized by weight.
++        const unit = own.size.weight / this.sectionHeight;
++        this.resizing = { y: e.position.y, unit, own: own.size.weight, total: own.size.weight + other.size.weight, other: other.id };
++        cx.notify();
++      })
++      .on_window_mouse_move((e, cx) => {
++        const drag = this.resizing;
++        if (!drag) return;
++        if (e.pressed_button !== "left") {
++          this.resizing = null;
++          cx.notify();
++          return;
++        }
++        // No list gets shorter than 90 px, Herdr's own minimum for them.
++        const min = 90 * settings().zoom * drag.unit;
++        const wanted = drag.own + side * (e.position.y - drag.y) * drag.unit;
++        const weight = Math.max(min, Math.min(drag.total - min, wanted));
++        run("layout.resize", { id, weight });
++        run("layout.resize", { id: drag.other, weight: drag.total - weight });
++      })
++      .on_window_mouse_up("left", (_e, cx) => {
++        if (!this.resizing) return;
++        this.resizing = null;
++        cx.notify();
++      });
++  }
++
 +  // The list's title: clicking it folds the list; the chevron says which way.
 +  sectionTitle(t, title) {
 +    return h_flex().id("section-fold").flex_1().min_w(0).h_full().gap(5).items_center().cursor_pointer()
@@ -82,6 +139,4 @@ diff -ru -U1 a/mods/sheet-side/main.js b/mods/sheet-side/main.js
 +      .on_click((_e, cx) => this.foldSection(cx))
 +      .child(title)
 +      .child(icon(`chevron-${this.sectionFolded ? "right" : "down"}`, 11));
-+  }
-+
-   render() {
+   }

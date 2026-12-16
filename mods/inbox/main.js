@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, layout, run, readTextFile, watchFolder, agents } from "herdr";
+import { exec, appHome, checking, theme, window, notify, setBadge, nextCommand, layout, run, settings, readTextFile, watchFolder, agents } from "herdr";
 import { parseProjects, resolve, use } from "./project-settings.js";
 
 // Its block in my-main's sidebar (mods/patcher/patches/sidebar-inbox.patch): hidden while turned off.
@@ -596,6 +596,46 @@ export default class Inbox extends View {
     return fold;
   }
 
+  // The line at this list's edge, dragged here instead of by Herdr (`sidebar-lists` isn't resizable):
+  // Herdr resizes the two blocks that touch, and a folded one between two lists would take the drag.
+  // Trades height with the nearest unfolded list of `others` (unfolded ones are sized by weight).
+  // `side`: 1 when the edge is this list's bottom, -1 its top. Null when there's nothing to trade.
+  resizeHandle(t, id, others, side) {
+    const own = find(layout(), id);
+    const other = others.map((o) => find(layout(), o)).find((n) => n && !n.hidden && n.size?.weight);
+    if (!own?.size?.weight || !other) return null;
+    const handle = div().id("section-resize").absolute().left(0).right(0).h(6).cursor_row_resize()
+      .border_color(this.resizing ? t.accent : "#00000000").hover((s) => s.border_color(t.accent));
+    return (side === 1 ? handle.bottom(0).border_b(1) : handle.top(0).border_t(1))
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        // Weight per pixel: the same for every list sized by weight.
+        const unit = own.size.weight / this.sectionHeight;
+        this.resizing = { y: e.position.y, unit, own: own.size.weight, total: own.size.weight + other.size.weight, other: other.id };
+        cx.notify();
+      })
+      .on_window_mouse_move((e, cx) => {
+        const drag = this.resizing;
+        if (!drag) return;
+        if (e.pressed_button !== "left") {
+          this.resizing = null;
+          cx.notify();
+          return;
+        }
+        // No list gets shorter than 90 px, Herdr's own minimum for them.
+        const min = 90 * settings().zoom * drag.unit;
+        const wanted = drag.own + side * (e.position.y - drag.y) * drag.unit;
+        const weight = Math.max(min, Math.min(drag.total - min, wanted));
+        run("layout.resize", { id, weight });
+        run("layout.resize", { id: drag.other, weight: drag.total - weight });
+      })
+      .on_window_mouse_up("left", (_e, cx) => {
+        if (!this.resizing) return;
+        this.resizing = null;
+        cx.notify();
+      });
+  }
+
   // The list's title: clicking it folds the list; the chevron says which way.
   sectionTitle(t, text) {
     return h_flex().id("section-fold").flex_1().min_w(0).h_full().gap(5).items_center().cursor_pointer()
@@ -617,6 +657,7 @@ export default class Inbox extends View {
     const collapsed = narrow();
     const hideList = this.syncSection(collapsed);
     if (collapsed) return this.rail(t, items, waiting, count);
+    const resize = this.resizeHandle(t, BLOCK, ["agents", "spaces"], -1);
     const sources = this.sources();
     const errors = sources.filter((s) => this.errors[s]);
     const loading = sources.some((s) => !this.data[s] && !this.errors[s]);
@@ -625,6 +666,11 @@ export default class Inbox extends View {
     const fetched = sources.map((s) => Date.parse(this.data[s]?.fetched_at ?? "")).filter((at) => at > 0);
     const fetchedAt = fetched.length ? Math.min(...fetched) : 0;
     return v_flex()
+      .id("inbox-section")
+      .relative()
+      .on_size_change((size) => {
+        this.sectionHeight = size.height;
+      })
       .size_full()
       .min_h(0)
       .bg(t.chrome)
@@ -691,6 +737,7 @@ export default class Inbox extends View {
             .overflow_y_scrollbar()
             .children([...waiting.map((a) => this.agentRow(t, a)), ...this.rows(t, items)]),
         ),
-      );
+      )
+      .when(resize !== null, (el) => el.child(resize));
   }
 }

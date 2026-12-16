@@ -1,8 +1,11 @@
 // Forks the focused terminal's Claude Code session, history included (`mod.open claude-fork`),
 // either into a new worktree space (branch <current-branch>_fork from origin's default branch,
 // made by the worktree dialog so the project's setup runs; same as the herdr-fork Claude skill)
-// or into a new tab of the same space. Keys as in every dialog of ours (./dialog.js): Enter forks, Tab moves
-// between the checkbox and the branch, Space flips the checkbox, Esc cancels. An error stays in the dialog.
+// or into a new tab of the same space. Or, with Move, the session itself and the branch its checkout has out
+// go to a new worktree space: the checkout is detached at the branch's base, and once the worktree is there
+// ./take-over.sh ends this terminal and resumes the session in the new one.
+// Keys as in every dialog of ours (./dialog.js): Enter forks or moves, Tab moves between the checkboxes and
+// the branch, Space flips a checkbox, Esc cancels. An error stays in the dialog.
 // The fork runs with its source's Claude config dir: the repo's (projects.json's claude.configDir) when
 // claude-new/claude.sh started the source, else Claude's default ~/.claude.
 import { View } from "gpui-kit";
@@ -23,6 +26,7 @@ export default class ClaudeFork extends View {
     // Read now: the dialog takes the keyboard, the target is what was focused before it.
     this.target = focused();
     this.worktree = true;
+    this.move = false; // only with worktree
     this.error = "";
     this.dialog = new Dialog(cx, { submit: (cx) => this.submit(cx) });
     this.branch = InputState.new({ placeholder: "Branch (optional, default <current-branch>_fork)" });
@@ -71,6 +75,9 @@ export default class ClaudeFork extends View {
     if (!session.sessionId) throw new Error(`No session id in ${dir}/sessions/${pid}.json`);
 
     const folder = session.cwd ?? target.cwd;
+    const move = this.worktree && this.move;
+    // Moving ends the session's terminal: not while a turn or a background shell runs in it.
+    if (move && session.status !== "idle") throw new Error(`Claude isn't idle (${session.status}). Move it once it is.`);
     // claude.sh gives the fork the repo's dir again (same repo, a worktree of it included).
     const launcher = dir === own ? `${appHome()}/mods/claude-new/claude.sh` : "claude";
     // --prefill (not in claude --help) leaves the text in the prompt box, unsent. Same text as worktree.sh's.
@@ -78,6 +85,12 @@ export default class ClaudeFork extends View {
     if (!this.worktree) {
       // --resume finds sessions by the folder Claude started in, so the fork starts there too.
       run("tab.new", { space: target.space, folder, argv });
+      return;
+    }
+    if (move) {
+      const note = `This session and its branch moved to the git worktree you are now in. Use this worktree's paths, not the old checkout's (${folder}). Then run /rebase.`;
+      const resume = [`${appHome()}/mods/claude-fork/take-over.sh`, target.terminal, `${dir}/sessions/${pid}.json`, launcher, "--resume", session.sessionId, "--prefill", note];
+      openOverlay({ mod: "worktree-request", kind: "dialog", width: 340, props: { request: { space: target.space, folder, argv: resume, focus: false, move } } });
       return;
     }
     // The worktree branches off the repo of the folder Claude started in.
@@ -90,13 +103,16 @@ export default class ClaudeFork extends View {
   render() {
     const t = theme();
     const d = this.dialog;
+    const move = this.worktree && this.move;
     return d.frame(t, "claude-fork")
-      .child(d.header(t, "Fork Claude session"))
-      .child(d.detail(t, this.worktree ? "A new worktree of this repo, from origin's default branch" : "A new tab in this space, in the session's folder"))
+      .child(d.header(t, move ? "Move Claude session" : "Fork Claude session"))
+      .child(d.detail(t, move ? "Its branch goes too: this checkout returns to the branch's base"
+        : this.worktree ? "A new worktree of this repo, from origin's default branch" : "A new tab in this space, in the session's folder"))
       .child(v_flex().gap(8)
         .child(h_flex().child(d.checkbox(t, "worktree", this.worktree, "New worktree", () => { this.worktree = !this.worktree; this.error = ""; })))
-        .when(this.worktree, (el) => el.child(d.field(t, "branch"))))
+        .when(this.worktree, (el) => el.child(h_flex().child(d.checkbox(t, "move", this.move, "Move this session and its branch", () => { this.move = !this.move; this.error = ""; }))))
+        .when(this.worktree && !move, (el) => el.child(d.field(t, "branch"))))
       .child(d.note(t, this.error))
-      .child(d.footer(t, "Fork", this.busy && "Forking…"));
+      .child(move ? d.footer(t, "Move", this.busy && "Moving…") : d.footer(t, "Fork", this.busy && "Forking…"));
   }
 }

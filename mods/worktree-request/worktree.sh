@@ -13,6 +13,7 @@ usage: worktree.sh [options] [-- prompt...]
        [options] [-- prompt...]
        EOF
        worktree.sh --prepare [-C <folder>] [--machine <name>] [-b <branch>] [-B <base-ref>] [-n <name>] [--no-fetch]
+       worktree.sh --prepare --move [-C <folder>] [--machine <name>]
 
 Fork the current Claude Code session (or start a fresh one with --fresh, or resume
 another one by its id with --resume) in a new worktree of the session's repo: a new
@@ -46,6 +47,9 @@ runs before Claude starts.
   --prepare     only make the branch and print {folder, branch} as JSON, or
                 {show, checkouts} when it's already checked out; opens nothing
                 (the worktree-request mod, for the Claude New / Claude Fork dialogs)
+  --move        with --prepare: the branch is the one the folder's checkout has out,
+                freed for a worktree by detaching the checkout at the commit the branch
+                left origin's default branch; refused with uncommitted changes
 USAGE
   exit 2
 }
@@ -81,7 +85,7 @@ if [ "${1:-}" = "--args-stdin" ]; then
   set -- ${ARGV[@]+"${ARGV[@]}"}
 fi
 
-NAME="" PROMPT="" FRESH="" RESUME="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE="" BACKGROUND=""
+NAME="" PROMPT="" FRESH="" RESUME="" MODEL="" EFFORT="" BRANCH="" BASE="" FOLDER="" MACHINE="" NO_FETCH="" PREPARE="" MOVE="" BACKGROUND=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -b|--branch) BRANCH="$2"; shift 2 ;;
@@ -91,6 +95,7 @@ while [ $# -gt 0 ]; do
     --machine) MACHINE="$2"; shift 2 ;;
     --no-fetch) NO_FETCH=1; shift ;;
     --prepare) PREPARE=1; shift ;;
+    --move) MOVE=1; shift ;;
     --fresh) FRESH=1; shift ;;
     -r|--resume) RESUME="$2"; shift 2 ;;
     -m|--model) MODEL="$2"; shift 2 ;;
@@ -103,6 +108,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$FRESH" ] || [ -z "$RESUME" ] || { echo "error: --fresh and --resume don't go together" >&2; exit 2; }
+[ -z "$MOVE" ] || [ -n "$PREPARE" ] || { echo "error: --move needs --prepare" >&2; exit 2; }
+[ -z "$MOVE" ] || [ -z "$BRANCH$BASE" ] || { echo "error: --move takes the checkout's own branch, not -b or -B" >&2; exit 2; }
 
 command -v jq >/dev/null 2>&1 || { echo "error: jq not found on PATH" >&2; exit 1; }
 
@@ -179,7 +186,28 @@ checkouts() {
   g worktree list --porcelain | jq -Rn '[inputs | select(startswith("worktree ")) | .[9:]]'
 }
 
+# Origin's default branch, as origin/<name>.
+default_base() {
+  g symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || {
+    echo "error: origin's default branch isn't known in $TOP: run \`git remote set-head origin --auto\` there (or pass -B)" >&2
+    return 1
+  }
+}
+
 TOP=$(g rev-parse --show-toplevel 2>/dev/null) || { echo "error: $FOLDER isn't inside a git checkout" >&2; exit 1; }
+
+# The checkout's own branch, freed for the worktree: git has a branch out in one checkout only.
+if [ -n "$MOVE" ]; then
+  [ "$(g rev-parse --path-format=absolute --git-common-dir)" = "$(g rev-parse --absolute-git-dir)" ] || {
+    echo "error: $TOP is already a worktree of its own" >&2; exit 1; }
+  BRANCH=$(g symbolic-ref --quiet --short HEAD) || { echo "error: $TOP has no branch checked out to move" >&2; exit 1; }
+  DEFAULT=$(default_base) || exit 1
+  [ "$BRANCH" != "${DEFAULT#origin/}" ] || { echo "error: $TOP is on $BRANCH, the default branch: there is no branch to move" >&2; exit 1; }
+  CHANGES=$(g -c core.quotePath=false status --porcelain) || { echo "error: git status failed in $TOP" >&2; exit 1; }
+  [ -z "$CHANGES" ] || { echo "error: $TOP has uncommitted changes, commit or stash them first:"$'\n'"$CHANGES" >&2; exit 1; }
+  LEFT=$(g merge-base "$DEFAULT" HEAD) || { echo "error: $BRANCH has no commit in common with $DEFAULT" >&2; exit 1; }
+  g switch --quiet --detach "$LEFT" || { echo "error: couldn't detach $TOP from $BRANCH" >&2; exit 1; }
+fi
 
 # The branch: an existing one is reused (SHOWN: the checkout it's already out in), a new one is
 # made at the base after a fetch (MADE, START: the commit it starts at).
@@ -199,10 +227,7 @@ else
     done
   fi
   if [ -z "$BASE" ]; then
-    BASE=$(g symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || {
-      echo "error: origin's default branch isn't known in $TOP: run \`git remote set-head origin --auto\` there (or pass -B)" >&2
-      exit 1
-    }
+    BASE=$(default_base) || exit 1
   fi
   if [ -z "$NO_FETCH" ]; then
     g fetch --quiet origin || { echo "error: git fetch origin failed in $TOP (--no-fetch skips it)" >&2; exit 1; }

@@ -7,6 +7,8 @@
 //   and claude-fork. `worktree.sh --prepare` makes the branch first (the dialog has no base option):
 //   at origin's default branch after a fetch; without one, <current-branch>_fork, numbered when
 //   taken. A branch that exists is reused; one that's already checked out just gets its space shown.
+//   With move: true (claude-fork's Move), the branch is the one folder's checkout has out: `--move`
+//   detaches the checkout from it.
 // - worktree.sh itself, which `herdr-app do` can't pass props for: it writes
 //   ~/.cache/herdr/worktree-request.json (the request plus `created`, ms; or { created, space, show,
 //   checkouts } for a branch already checked out) and runs `herdr-app do mod.open --name worktree-request`.
@@ -44,6 +46,7 @@ async function prepare(request, on) {
   const args = ["--prepare"];
   if (request.folder) args.push("--folder", request.folder);
   if (request.branch?.trim()) args.push("--branch", request.branch.trim());
+  if (request.move) args.push("--move");
   if (on) args.push("--machine", on);
   const r = await exec(`${appHome()}/mods/worktree-request/worktree.sh`, args, { timeout: 600_000 });
   if (r.code !== 0) throw new Error(r.stderr.trim() || `worktree.sh exited ${r.code}.`);

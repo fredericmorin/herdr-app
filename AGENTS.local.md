@@ -16,7 +16,8 @@ itself.
 session in a new worktree space: programs outside the app (skills, scripts) run it, never write
 its request file themselves. All the git work (branch, fetch, base) is there; the
 `worktree-request` mod only opens Herdr's worktree dialog, and runs `worktree.sh --prepare` for
-the Claude New / Claude Fork dialogs.
+the Claude New / Claude Fork dialogs. Claude Fork's Move (the session itself and its branch, to a
+worktree) is `--prepare --move`, then `mods/claude-fork/take-over.sh` in the new space's terminal.
 
 **Dialogs:** our dialogs (`claude-new`, `claude-fork`, `issue-board`'s edit dialog, the
 `patcher` window) share their look and keyboard through `dialog.js`, the same file in each

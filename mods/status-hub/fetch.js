@@ -12,7 +12,8 @@ const TIMEOUT = 120000;
 const NO_PROMPT = ["GCM_INTERACTIVE=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="];
 // The person's own FETCH_HEAD stays theirs.
 const FETCH = [...NO_PROMPT, "git", "fetch", "--quiet", "--no-write-fetch-head", "origin"];
-const PULL = [...NO_PROMPT, "git", "pull", "--ff-only", "--quiet"];
+// --no-rebase: with pull.rebase set, git refuses on any uncommitted change, even in files the pull doesn't touch.
+const PULL = [...NO_PROMPT, "git", "pull", "--ff-only", "--no-rebase", "--quiet"];
 
 export class FetchStatus {
   constructor() {

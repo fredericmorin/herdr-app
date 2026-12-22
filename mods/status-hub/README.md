@@ -58,8 +58,9 @@ value changed.
   `FETCH_HEAD` alone, and prunes as the person's git config says (`fetch.prune`).
 - Readers: the sidebar's Spaces list (my-sheet-side, patch `space-git-tail`).
 - `status.pull = { repo, top, at }`, written by my-sheet-side on a Cmd-click on a row's `↓N`: the
-  hub runs `git pull --ff-only` in that checkout (`repo` and `top` as in `status.git`), after the
-  repo's running fetch or pull, then looks at every place in the repo again. A failed one posts a
+  hub runs `git pull --ff-only --no-rebase` in that checkout (`repo` and `top` as in `status.git`),
+  after the repo's running fetch or pull, then looks at every place in the repo again. Uncommitted
+  changes stop it only in files the pull changes, whatever `pull.rebase` says. A failed one posts a
   toast with git's error; a good one only makes the count go. `at`: `Date.now()`; one newer than
   the last taken counts once.
 

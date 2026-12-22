@@ -145,6 +145,9 @@ if [ -z "$PREPARE" ]; then
   [ -z "$NAME" ] || CMD+=(--name "$NAME")
   # `--` keeps a prompt that starts with "-" from being read as an option.
   [ -z "$PROMPT" ] || CMD+=(-- "$PROMPT")
+  # The terminal starts Claude before any shell prompt, so direnv's hook never runs: load .envrc here.
+  # shellcheck disable=SC2016
+  CMD=(bash -c 'if command -v direnv >/dev/null; then eval "$(direnv export bash)"; fi; exec "$@"' bash "${CMD[@]}")
 fi
 [ -n "$FOLDER" ] || FOLDER="$PWD"
 

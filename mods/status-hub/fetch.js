@@ -1,22 +1,26 @@
 // Fetches origin for each open space's repo in the background, so git.js's ahead/behind
 // counts are against what's on the server now. Published as shared `status.fetch`.
+// Also pulls a checkout when the sidebar asks for it (shared `status.pull`).
 
-import { exec, machines, setShared, shared, window } from "herdr";
+import { exec, machines, notify, setShared, shared, window } from "herdr";
 
 const EVERY = 5 * 60000;
 const RETRY = 60000; // after a failed one (the network isn't up yet after a sleep)
 const AT_ONCE = 3;
 const TIMEOUT = 120000;
 // Saved credentials work, but nothing may stop to ask for a login (as git-graph's FETCH).
+const NO_PROMPT = ["GCM_INTERACTIVE=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="];
 // The person's own FETCH_HEAD stays theirs.
-const FETCH = ["GCM_INTERACTIVE=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=",
-  "git", "fetch", "--quiet", "--no-write-fetch-head", "origin"];
+const FETCH = [...NO_PROMPT, "git", "fetch", "--quiet", "--no-write-fetch-head", "origin"];
+const PULL = [...NO_PROMPT, "git", "pull", "--ff-only", "--quiet"];
 
 export class FetchStatus {
   constructor() {
     this.fetched = {}; // repo -> { at?, error? }
     this.tried = {}; // repo -> when its last fetch ended
-    this.running = new Set(); // repos
+    this.running = new Set(); // repos being fetched or pulled
+    this.pulls = new Map(); // checkout asked to pull, waiting for its repo -> its status.pull
+    this.lastPull = Date.now(); // the last status.pull taken
     // A restart or a reload goes on from the fetches still fresh; the others are due now anyway.
     for (const [repo, last] of Object.entries(shared("status.fetch") ?? {})) {
       if (last.error || Date.now() - last.at > EVERY) continue;
@@ -27,6 +31,7 @@ export class FetchStatus {
 
   // git: the hub's GitStatus.
   tick(git, cx) {
+    this.takePull(git, cx);
     if (!window()?.visible) return;
     const ready = new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name));
     for (const g of Object.values(git.git)) {
@@ -60,7 +65,45 @@ export class FetchStatus {
         error = String(e?.message ?? e);
       }
       this.finish(repo, error ? { ...this.fetched[repo], error } : { at: Date.now() });
-      if (!error) git.refreshGit(Object.keys(git.git).filter((k) => git.git[k]?.repo === repo), cx);
+      if (!error) this.refresh(repo, git, cx);
+    });
+  }
+
+  // Every place in the repo: they share its remote branches.
+  refresh(repo, git, cx) {
+    git.refreshGit(Object.keys(git.git).filter((k) => git.git[k]?.repo === repo), cx);
+  }
+
+  // A Cmd-click on the sidebar's ↓N: pulled once, after the repo's running fetch or pull
+  // (two at a time in one repo fail on each other's ref locks).
+  takePull(git, cx) {
+    const ask = shared("status.pull");
+    if (ask?.at > this.lastPull) {
+      this.lastPull = ask.at;
+      this.pulls.set(JSON.stringify([ask.repo, ask.top]), ask);
+    }
+    for (const [key, { repo, top }] of this.pulls) {
+      if (this.running.has(repo)) continue;
+      this.pulls.delete(key);
+      this.pull(repo, top, git, cx);
+    }
+  }
+
+  pull(repo, top, git, cx) {
+    this.running.add(repo);
+    cx.spawn(async (cx) => {
+      const [on] = JSON.parse(repo);
+      let error = null;
+      try {
+        const r = await exec("env", PULL, { cwd: top, on, timeout: TIMEOUT });
+        const lines = r.stderr.split("\n").filter((l) => !l.startsWith("hint:"));
+        if (r.code !== 0) error = lines.join("\n").trim() || "git pull --ff-only failed";
+      } catch (e) {
+        error = String(e?.message ?? e);
+      }
+      this.running.delete(repo);
+      if (error) notify({ title: `Couldn't pull ${top.split("/").pop()}`, body: error, level: "error" });
+      this.refresh(repo, git, cx);
     });
   }
 

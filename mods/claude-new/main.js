@@ -53,6 +53,10 @@ const withOwn = (list, value) => (!value || list.includes(value) ? list : [...li
 // Added to the first message when Plan mode is ticked.
 const PLAN_ASK = "Before doing this, ask important clarifying questions to understand my goals.";
 
+// Another machine has no claude.sh (nor a projects.json of its own): Claude there, with only claude.sh's
+// direnv step (the folder's .envrc, e.g. a repo's bin/claude). Same line as worktree-request/worktree.sh's.
+const REMOTE_CLAUDE = ["bash", "-c", 'if command -v direnv >/dev/null; then eval "$(direnv export bash)"; fi; exec "$@"', "bash", "claude"];
+
 // The repo's main checkout for a folder, or null outside git.
 async function mainCheckout(folder, on) {
   const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
@@ -200,9 +204,8 @@ export default class ClaudeNew extends View {
     // Plan mode asks before planning.
     if (this.plan && prompt) prompt = `${prompt}\n\n${PLAN_ASK}`;
     // `--` keeps a prompt that starts with "-" from being read as an option, so options go before it.
-    // Another machine's space has no claude.sh (nor a projects.json of its own): plain claude there.
-    const launcher = this.on ? "claude" : `${appHome()}/mods/claude-new/claude.sh`;
-    const claude = [launcher, ...(this.plan ? ["--permission-mode", "plan"] : []),
+    const launcher = this.on ? REMOTE_CLAUDE : [`${appHome()}/mods/claude-new/claude.sh`];
+    const claude = [...launcher, ...(this.plan ? ["--permission-mode", "plan"] : []),
       ...(this.model ? ["--model", this.model] : []), ...(this.effort ? ["--effort", this.effort] : []),
       ...(prompt ? ["--", prompt] : [])];
     // The terminal labels itself (HC_TERMINAL_ID is set in every core terminal), then becomes Claude.

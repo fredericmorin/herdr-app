@@ -1,7 +1,8 @@
 # space-git-tail
 
 A space row's git tail: the repo/branch right after the name, and the uncommitted line
-counts, `+12 −3`, at the right with ahead/behind.
+counts, `+12 −3`, at the right with ahead/behind, and `⇣5`, how far it is behind origin's
+default branch.
 
 Made on top of: `use-patched-copies`. One patch, not two: the branch's growth and the
 counts' insertion are adjacent lines of the same chain in `gitTail`, so separate patches
@@ -23,6 +24,11 @@ would each break the other's context. Its hunks have one line of context (`diff 
   hub's `git diff --numstat HEAD`: uncommitted lines, staged and unstaged; untracked files
   aren't counted, a repo with no commit yet shows none). The tail shows them as green `+N`
   and red `−N` before ahead/behind (which Herdr draws dim since 0.1.19), only when not zero. The patch computes nothing.
+- `my-sheet-side`, behind origin's default branch: `⇣N` after ahead/behind, as dim as they are,
+  from `base` in shared `status.git`. Nothing when it isn't behind, nor on a branch whose upstream
+  is that default branch (main itself): `↓N` says it there. The tooltip has the branch
+  (`origin/main`) and when the hub last fetched. `?` after it, or `⇣?` alone, on any branch: the
+  hub's last background fetch failed (`status.fetch`), so the row's arrows may be old; the tooltip says why.
 - The counts refresh when the hub's do: after a command or an agent's turn ends, on any
   change in the repo's git folder, and on its 60-second fallback. Saving a file alone
   doesn't refresh them. `this.git` is the hub's map through `spaces-git-from-hub`.
@@ -30,8 +36,8 @@ would each break the other's context. Its hunks have one line of context (`diff 
 ## What it expects from Herdr's original
 
 - `mods/sheet-side/spaces.js` (`SpaceList`): `g` (a row's `this.git[key]` entry, `key` the
-  space's location key, the hub's `where`) carries `added` and `removed`; they come from
-  `status.git` (`mods/status-hub/README.md`).
+  space's location key, the hub's `where`) carries `added`, `removed`, `base` and `repo`; they come
+  from `status.git` (`mods/status-hub/README.md`). `shared` is imported from `"herdr"` there.
 - `row({ w, i, g, tree }, t, fill, fromIndex, sp)`: destructured parameters it may reassign at
   its top (before `const on = w.active;`), with the name drawn from `w.name` and `g` passed on
   to `gitTail`. The patch replaces `w` and
@@ -43,7 +49,9 @@ would each break the other's context. Its hunks have one line of context (`diff 
   `g.worktree ?? …`. Also a `flex_auto()` `h_flex()` chain containing
   `.when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))`
   directly followed by `.when(g.ahead > 0, …)`. The patch swaps `max_w(110)` for `flex_1()`
-  on that `div` and adds the two counts between the lines.
+  on that `div` and adds the two counts between the lines. The chain ends with
+  `.when(g.behind > 0, …);`: the patch adds `.children(this.behindBase(g))` after it, and the
+  `behindBase` method between `gitTail` and `row`.
 
 ## How to check it works
 
@@ -51,4 +59,8 @@ would each break the other's context. Its hunks have one line of context (`diff 
   ahead/behind are at the right edge, the PR badge (if any) last.
 - Edit a tracked file in a space's repo and run any command there: the row shows `+N −M`
   matching `git diff --numstat HEAD`. Commit or revert: the counts go away.
+- A worktree on a branch made from an old `origin/main` shows `⇣N`, matching
+  `git rev-list --count HEAD..origin/main`; the repo's space on main shows only `↓N`.
+- Point a test repo's origin at a missing folder: within 5 minutes its rows show `⇣?`, and
+  within a minute of putting it back they don't.
 - `herdr-app status` shows no errors.

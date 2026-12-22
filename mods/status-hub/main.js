@@ -6,6 +6,7 @@
 import { View, div } from "gpui-kit";
 import { checking, shared } from "herdr";
 import { GitStatus } from "./git.js";
+import { FetchStatus } from "./fetch.js";
 import { ReviewStatus } from "./reviews.js";
 import { BoardHub } from "./board.js";
 
@@ -13,12 +14,14 @@ export default class StatusHub extends View {
   init(_props, cx) {
     if (checking()) return;
     this.git = new GitStatus();
+    this.fetches = new FetchStatus();
     this.reviews = new ReviewStatus();
     this.board = new BoardHub(cx);
     this.lastLook = Date.now(); // the last status.look taken
-    // Cheap when nothing is due: no git runs, no task (see GitStatus.due).
+    // Cheap when nothing is due: no git runs, no task (see GitStatus.due, FetchStatus.due).
     cx.timer.every(250, (cx) => {
       this.git.tick(cx);
+      this.fetches.tick(this.git, cx);
       this.reviews.refresh(this.git.places(), this.git.takeEnded(), this.takeLook(), cx);
     });
   }

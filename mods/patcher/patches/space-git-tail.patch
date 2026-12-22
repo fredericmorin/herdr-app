@@ -1,19 +1,37 @@
 diff -ru -U1 a/mods/sheet-side/spaces.js b/mods/sheet-side/spaces.js
---- a/mods/sheet-side/spaces.js	2026-12-06 18:16:58
-+++ b/mods/sheet-side/spaces.js	2026-12-06 18:16:59
+--- a/mods/sheet-side/spaces.js	2026-12-22 11:33:48
++++ b/mods/sheet-side/spaces.js	2026-12-22 11:33:55
 @@ -511,3 +511,3 @@
      const repo = tree || same(g.name) ? "" : g.name;
 -    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
 +    const where = g.worktree ?? [repo, branch].filter(Boolean).join(" \u00b7 ");
      return h_flex()
-@@ -520,3 +520,5 @@
+@@ -520,8 +520,30 @@
        .text_color(t.dim)
 -      .when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
 +      .when(Boolean(where), (el) => el.child(div().flex_1().min_w(0).truncate().tooltip(where).child(where)))
 +      .when(g.added > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`+${g.added}`)))
 +      .when(g.removed > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2212${g.removed}`)))
        .when(g.ahead > 0, (el) => el.child(div().flex_none().child(`\u2191${g.ahead}`)))
-@@ -526,2 +528,7 @@
+-      .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
++      .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)))
++      .children(this.behindBase(g));
+   }
+ 
++  // "\u21e35": commits behind origin's default branch; "?" after it (or alone) when the last background fetch failed.
++  behindBase(g) {
++    const behind = g.base?.behind ?? 0;
++    const { at, error } = shared("status.fetch")?.[g.repo] ?? {};
++    if (!behind && !error) return [];
++    const fetched = at ? new Date(at).toString() : null; // "Tue Dec 22 2026 11:17:05 ..."
++    const tip = [
++      behind && `${behind} ${behind === 1 ? "commit" : "commits"} behind ${g.base.ref}`,
++      error && `Last fetch failed: ${error}`,
++      fetched && `Fetched ${fetched.slice(4, 10)} ${fetched.slice(16, 21)}`,
++    ].filter(Boolean).join("\n");
++    return [div().flex_none().tooltip(tip).child(`\u21e3${behind || ""}${error ? "?" : ""}`)];
++  }
++
    row({ w, i, g, tree }, t, fill, fromIndex, sp) {
 +    // A worktree reads as its branch, with its space's name quietly after it in the tail.
 +    if (tree && g?.branch && g.branch !== "(detached)" && g.branch !== w.name) {

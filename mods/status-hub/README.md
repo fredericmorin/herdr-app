@@ -17,7 +17,7 @@ value changed.
 ### `status.git`
 
 ```
-{ [where]: { name, branch, ahead, behind, repo, linked, top, added, removed } | null }
+{ [where]: { name, branch, ahead, behind, base, repo, linked, top, added, removed } | null }
 ```
 
 - `where` = `JSON.stringify([machine | null, place])`, where `place` is the space's first
@@ -25,6 +25,9 @@ value changed.
   location key (`place()` / `spaceLocations()` in `my-sheet-side/spaces.js`): keep them identical.
 - `name`: the repo's folder name. `branch`: the branch, or `"(detached)"`.
   `ahead` / `behind`: against its upstream (0 without one).
+- `base` = `{ ref, behind } | null`: how many commits HEAD is behind origin's default branch.
+  `ref`: `origin/HEAD`'s target, else `origin/main`, else `origin/master` (`"origin/main"`).
+  `null` without such a branch, or when it is the branch's upstream: `behind` already says it.
 - `repo` = `JSON.stringify([machine | null, gitCommonDir])`: one id for a repo and all its
   worktrees. `linked`: this checkout is a linked worktree. `top`: the checkout's
   `--show-toplevel`.
@@ -36,6 +39,24 @@ value changed.
   repo's `.git` changes (watched), and every 60 s while the window is in front.
 - Readers: the sidebar's Spaces list (my-sheet-side, step 3), worktree-sync (step 2), the
   hub's board logic (step 4), claude-context (a space's checkout and main checkout).
+
+### `status.fetch`
+
+```
+{ [repo]: { at?, error? } }
+```
+
+- The background `git fetch origin` (`fetch.js`) that keeps `ahead`, `behind` and `base` current:
+  one per repo in `status.git`, on the repo's machine, whatever the number of its worktrees.
+  Repos without an `origin` are left out.
+- `repo`: as in `status.git`. `at`: when the last good fetch ended (ms), missing before the first.
+  `error`: why the last one failed (the first line git or ssh printed); gone after a good one.
+- Every 5 min, 1 min after a failure, only while the window is visible and the repo's machine is
+  connected; 3 at once. Repos no space is in any more keep their entry, so reopening one soon
+  after doesn't fetch again; entries older than 5 min go when the hub restarts.
+- It never asks for a login: a repo whose credentials need one has an `error`. It leaves
+  `FETCH_HEAD` alone, and prunes as the person's git config says (`fetch.prune`).
+- Readers: the sidebar's Spaces list (my-sheet-side, patch `space-git-tail`).
 
 ### `status.worktrees`
 

@@ -47,7 +47,7 @@ function parse(text) {
 
 export class GitStatus {
   constructor() {
-    this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked, top, added, removed }, null: not a repo
+    this.git = {}; // where() -> { name, branch, ahead, behind, base, repo, linked, top, added, removed }, null: not a repo
     this.worktrees = {}; // repo -> [{ path, branch }]
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -208,7 +208,11 @@ export class GitStatus {
       const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
       // Uncommitted lines against HEAD, staged and unstaged (none before the first commit).
       // No optional locks or fsmonitor: writing the index would wake the repo watch and loop.
-      const diff = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "diff", "--numstat", "HEAD"], { cwd, on });
+      const [diff, behindBase] = await both(
+        exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "diff", "--numstat", "HEAD"], { cwd, on }),
+        this.behindBase(info.branch, cwd, on),
+      );
+      info.base = behindBase;
       info.added = 0;
       info.removed = 0;
       if (diff.code === 0) {
@@ -225,6 +229,20 @@ export class GitStatus {
       this.git[key] ??= null;
       this.unsure.add(key);
     }
+  }
+
+  // How far HEAD is behind origin's default branch: { ref: "origin/main", behind }. null without
+  // one, or when the branch's upstream is that branch (`behind` already says it).
+  async behindBase(branch, cwd, on) {
+    const refs = await exec("git", ["for-each-ref", "--format=%(refname)%09%(symref)%09%(upstream)",
+      "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", `refs/heads/${branch}`], { cwd, on });
+    if (refs.code !== 0) return null;
+    const found = new Map(refs.stdout.split("\n").map((l) => l.split("\t")).map(([name, symref, upstream]) => [name, { symref, upstream }]));
+    const ref = found.get("refs/remotes/origin/HEAD")?.symref
+      || ["refs/remotes/origin/main", "refs/remotes/origin/master"].find((r) => found.has(r));
+    if (!ref || found.get(`refs/heads/${branch}`)?.upstream === ref) return null;
+    const count = await exec("git", ["rev-list", "--count", `HEAD..${ref}`], { cwd, on });
+    return count.code === 0 ? { ref: ref.replace(/^refs\/remotes\//, ""), behind: Number(count.stdout) } : null;
   }
 
   async listWorktrees(repo, key) {

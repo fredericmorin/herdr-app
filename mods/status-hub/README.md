@@ -63,6 +63,11 @@ value changed.
   changes stop it only in files the pull changes, whatever `pull.rebase` says. A failed one posts a
   toast with git's error; a good one only makes the count go. `at`: `Date.now()`; one newer than
   the last taken counts once.
+- `status.pull = { repo, top, base, at }`, written on a Cmd-click on a detached row's `⇣N`: `base` is
+  `status.git`'s `base.ref` (`"origin/main"`). The hub fetches origin (as the background fetch does),
+  then runs `git checkout --detach refs/remotes/<base>` in that checkout, so it stays detached. It
+  refuses, with a toast, when HEAD is on a branch by then, or has commits that aren't on `base`
+  (forward only, as `--ff-only`). Uncommitted changes stop it only in files the checkout changes.
 
 ### `status.worktrees`
 
